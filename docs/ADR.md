@@ -1,0 +1,184 @@
+# Architecture Decision Records
+
+Format: one record per decision — context, decision, consequences, alternatives rejected.
+Records are immutable once accepted; superseding decisions get a new number.
+
+---
+
+## ADR-001 — Supabase as the backend platform, no custom API server for MVP
+
+**Status:** Accepted
+
+**Context.** The product needs Postgres, auth, file storage, and realtime. A Node/NestJS API would duplicate what PostgREST already provides and would move authorization into hand-written middleware — the most common source of IDOR bugs in marketplace apps.
+
+**Decision.** Use Supabase (Postgres + GoTrue + PostgREST + Storage + Realtime + Edge Functions). No separate Node service in MVP.
+
+**Consequences.**
+- Authorization lives in RLS, tested with pgTAP — one enforcement point for every client.
+- Multi-step invariants must be written as Postgres functions (`SECURITY DEFINER`), not TypeScript services.
+- Vendor coupling: mitigated by keeping all schema and logic in SQL migrations.
+- Complex orchestration (email, exports) uses Edge Functions, not a general-purpose API.
+
+**Rejected.** Custom Express/Nest API (duplicates RLS, slower to build); Hasura (extra layer, weaker migration ergonomics); Firebase (poor relational fit for price comparison).
+
+---
+
+## ADR-002 — Canonical `diagnostic_tests` separate from `laboratory_tests` pricing
+
+**Status:** Accepted
+
+**Context.** A CBC is a CBC. If every lab creates its own "CBC" row, price comparison, search, and deduplication become impossible.
+
+**Decision.** Admin-curated `diagnostic_tests` (one row per real test) + `laboratory_tests` (lab's price/availability, unique per lab+test).
+
+**Consequences.**
+- Price comparison is a simple indexed join and sort.
+- Labs cannot invent duplicate test identities; they select from the catalog and may request additions.
+- Catalog curation becomes an operational responsibility (admin).
+- Test synonyms must be maintained (`aliases[]`) for search quality.
+
+---
+
+## ADR-003 — Booking status changes only via `SECURITY DEFINER` RPC
+
+**Status:** Accepted
+
+**Context.** Status is the heart of the product. Allowing `UPDATE bookings SET status` from the client means the state machine, history, and authorization can each be bypassed independently.
+
+**Decision.** `authenticated` has **no** UPDATE policy on `bookings`. `transition_booking()` owns the matrix, locking, history, notifications, and audit. A trigger (`guard_booking_status`) rejects status writes that lack the RPC's session flag.
+
+**Consequences.**
+- One code path to test, one place to reason about concurrency.
+- New transitions require a migration (intentional friction).
+- Client must model errors as typed codes (`CONFLICT`, `FORBIDDEN`).
+
+**Rejected.** Client-side state machine + RLS-only checks (race conditions, no history guarantee); database trigger with no RPC (harder to return rich errors).
+
+---
+
+## ADR-004 — Public read models use `security_invoker` views
+
+**Status:** Accepted
+
+**Context.** In PostgreSQL 15+, views are `security_definer` by default. A definer view over `laboratory_tests` would return unverified labs' prices to anonymous users regardless of RLS.
+
+**Decision.** Every view exposed to PostgREST declares `with (security_invoker = true)`.
+
+**Consequences.**
+- RLS remains the single filter; views are convenience, not authority.
+- Slight per-query planning cost; acceptable at our scale.
+- Reviewers must check this flag in every view PR; a pgTAP test asserts anonymous users cannot see unverified labs through the view.
+
+---
+
+## ADR-005 — Money as integer paise (`bigint`)
+
+**Status:** Accepted
+
+**Context.** Floating-point money produces rounding drift and fails equality checks (`total = subtotal - discount + fee`).
+
+**Decision.** All amounts are `bigint` paise; the UI formats via `Intl.NumberFormat('en-IN', { style:'currency', currency:'INR' })`. Arithmetic invariants are CHECK constraints.
+
+**Consequences.**
+- Exact arithmetic end to end.
+- Developers must never write `price / 100` without `Math.round` discipline; a shared formatter is the only conversion point.
+- If commissions/tax arrive later, they are computed in integer paise with explicit rounding rules.
+
+---
+
+## ADR-006 — SPA now; prerender/SSR for public routes before SEO investment
+
+**Status:** Accepted (with a known limitation)
+
+**Context.** Lab and test pages are SEO-valuable. A pure SPA renders nothing for crawlers without JS. React Router 7 framework mode would give SSR but adds cookie-based auth complexity and a Node runtime.
+
+**Decision.** Ship MVP as a Vite SPA with React Router library mode. Before any marketing spend, prerender the public marketing/test/lab routes (static generation at build time or a small SSR edge worker). Authenticated app stays client-only.
+
+**Consequences.**
+- Fastest path to a working marketplace with the simplest auth model.
+- SEO is a launch blocker for *public acquisition*, tracked as a milestone item, not an afterthought.
+- Route structure must keep public and authenticated trees separate so prerendering stays tractable.
+
+---
+
+## ADR-007 — No Axios; `supabase-js` is the transport
+
+**Status:** Accepted (deviation from suggested stack)
+
+**Context.** Axios was suggested "where appropriate". `supabase-js` already handles auth headers, token refresh, typed queries, and realtime.
+
+**Decision.** Do not add Axios. Use `supabase-js` exclusively; TanStack Query wraps it for caching.
+
+**Consequences.** One HTTP layer, one error shape, no duplicated refresh logic. Axios returns only if we integrate a non-Supabase REST service.
+
+---
+
+## ADR-008 — Global roles vs per-lab membership
+
+**Status:** Accepted
+
+**Context.** A `lab_owner` role alone cannot express "owner of Lab A but staff at Lab B", and using it as the authorization check creates cross-tenant holes.
+
+**Decision.** `user_roles` = account capability (routing/gating only). `laboratory_members` = authoritative per-lab relationship. All lab-scoped policies check membership.
+
+**Consequences.**
+- Wrong-lab access is structurally impossible, not merely discouraged.
+- Inviting staff is a membership insert, not a role grant.
+- Last-owner protection needs a trigger.
+
+---
+
+## ADR-009 — Verification as versioned submissions with documents
+
+**Status:** Accepted
+
+**Context.** A boolean `is_verified` flag records the outcome but not the evidence, reviewer, or reason. Disputes and audits become unanswerable.
+
+**Decision.** `laboratory_verifications` (versioned) + `laboratory_documents` (storage metadata). `laboratories.status` is a denormalised current state derived from the latest decision.
+
+**Consequences.**
+- Full audit trail of who approved what, when, on which documents.
+- Re-verification after document expiry is a new version, not a mutation.
+- More tables and a stricter submit RPC; worth it for a trust-critical flow.
+
+---
+
+## ADR-010 — Transactional outbox for notifications
+
+**Status:** Accepted
+
+**Context.** Sending email inline in a booking transaction means a provider outage rolls back the booking, or a rollback loses the email.
+
+**Decision.** Domain writes insert `notifications` + `notification_outbox` rows in the same transaction. An Edge Function (cron, every minute) drains pending rows with retry/backoff and dead-lettering.
+
+**Consequences.**
+- Bookings never fail because email failed.
+- At-least-once delivery: payloads must be idempotent (they carry ids, not state).
+- Outbox backlog is a monitored metric.
+
+---
+
+## ADR-011 — Account deletion anonymises, never cascades
+
+**Status:** Accepted
+
+**Context.** DPDP erasure rights conflict with retention of booking records. `on delete cascade` from `auth.users` would destroy booking history or fail on restrict.
+
+**Decision.** `delete_my_account()` scrubs PII (`full_name`, `phone`, `email`), sets `profiles.deleted_at`, and the auth user is banned via an Edge Function. FKs are `on delete restrict`; bookings retain a non-identifying link.
+
+**Consequences.**
+- Legal traceability preserved; identity gone.
+- Storage objects for that user are removed asynchronously.
+- Analytics must exclude `deleted_at is not null` profiles.
+
+---
+
+## ADR-012 — Zod schemas shared between forms and RPC payloads
+
+**Status:** Accepted
+
+**Context.** Duplicated validation drifts: the form accepts what the RPC rejects (or vice versa), producing confusing errors.
+
+**Decision.** A single schema per payload in `src/features/*/schemas`, used by React Hook Form and by the API function that builds the RPC body. Postgres constraints remain the final authority.
+
+**Consequences.** Types are inferred from Zod, not hand-written. When the DB is stricter (e.g. regex), the schema must mirror it, and a test asserts parity for critical fields.

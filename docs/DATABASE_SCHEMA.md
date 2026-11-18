@@ -1,0 +1,874 @@
+# LabScout — Database Schema & Data Engineering
+
+Target: PostgreSQL 15+ (Supabase). All DDL below lands through `supabase/migrations`. Nothing is created by hand.
+
+---
+
+## 1. Conventions
+
+| Concern | Rule |
+|---|---|
+| Primary keys | `uuid` + `default gen_random_uuid()` (except append-only logs → `bigint identity`) |
+| Naming | snake_case, plural tables, singular columns, `*_id` FKs, `*_at` timestamps, `*_paise` money |
+| Money | `bigint` paise. No `numeric` for prices, never `float`. ₹450.50 → `45050` |
+| Timestamps | `created_at timestamptz not null default now()`, `updated_at` via trigger |
+| Soft delete | Only where history matters (`laboratories.archived_at`, `profiles.deleted_at`); bookings are never deleted |
+| Enums | Native PG enums for closed sets; adding a value is a migration |
+| Ownership | Every tenant-scoped row carries `laboratory_id` or `user_id` directly — no deep joins inside policies |
+| Constraints | Named explicitly (`bookings_status_transition_check`) for debuggability |
+
+Extensions: `pgcrypto` (gen_random_uuid), `citext` (emails), `pg_trgm` (fuzzy names), `postgis` (distance), `pg_cron` (expiry jobs), `pgtap` (tests only).
+
+## 2. Entity–relationship diagram
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| PROFILES : "1:1 identity"
+    PROFILES ||--o{ USER_ROLES : has
+    PROFILES ||--o{ LABORATORY_MEMBERS : "joins"
+    PROFILES ||--o{ BOOKINGS : places
+    PROFILES ||--o{ REVIEWS : writes
+    PROFILES ||--o{ NOTIFICATIONS : receives
+
+    LABORATORIES ||--o{ LABORATORY_MEMBERS : "governed by"
+    LABORATORIES ||--|| LABORATORY_ADDRESSES : "primary location"
+    LABORATORIES ||--o{ LAB_OPERATING_HOURS : "opens"
+    LABORATORIES ||--o{ LABORATORY_VERIFICATIONS : "submits"
+    LABORATORIES ||--o{ LABORATORY_DOCUMENTS : "proves"
+    LABORATORIES ||--o{ LABORATORY_TESTS : offers
+    LABORATORIES ||--o{ TEST_PACKAGES : bundles
+    LABORATORIES ||--o{ BOOKINGS : receives
+    LABORATORIES ||--o{ REVIEWS : rated_by
+
+    TEST_CATEGORIES ||--o{ DIAGNOSTIC_TESTS : groups
+    DIAGNOSTIC_TESTS ||--o{ LABORATORY_TESTS : "priced as"
+    DIAGNOSTIC_TESTS ||--o{ PACKAGE_TESTS : "included in"
+
+    TEST_PACKAGES ||--o{ PACKAGE_TESTS : contains
+    TEST_PACKAGES ||--o{ BOOKING_ITEMS : "sold as"
+
+    BOOKINGS ||--|{ BOOKING_ITEMS : contains
+    BOOKINGS ||--o{ BOOKING_STATUS_HISTORY : "audited by"
+    BOOKINGS ||--o| REVIEWS : "may yield"
+
+    BOOKINGS ||--o{ COMPLAINTS : "may raise"
+    LABORATORIES ||--o{ COMPLAINTS : "about"
+
+    PROFILES ||--o{ AUDIT_LOGS : performs
+    BOOKINGS {
+      uuid id PK
+      text booking_number UK
+      uuid patient_id FK
+      uuid laboratory_id FK
+      booking_status status
+      collection_type collection_type
+      bigint total_paise
+      uuid client_request_id UK
+    }
+    BOOKING_ITEMS {
+      uuid id PK
+      uuid booking_id FK
+      item_type item_type
+      text name_snapshot
+      bigint price_paise
+      int quantity
+    }
+    LABORATORY_TESTS {
+      uuid id PK
+      uuid laboratory_id FK
+      uuid diagnostic_test_id FK
+      bigint price_paise
+      bool is_available
+    }
+    DIAGNOSTIC_TESTS {
+      uuid id PK
+      uuid category_id FK
+      text slug UK
+      text name
+      text[] aliases
+    }
+```
+
+## 3. Enumerated types
+
+```sql
+create type public.app_role as enum ('patient','lab_owner','lab_staff','admin');
+create type public.lab_member_role as enum ('owner','manager','staff');
+
+create type public.laboratory_status as enum
+  ('draft','pending_verification','verified','rejected','suspended','archived');
+
+create type public.verification_status as enum
+  ('submitted','under_review','approved','rejected','changes_requested');
+
+create type public.document_type as enum
+  ('clinical_establishment_registration','nabl_certificate','gst_certificate',
+   'owner_id_proof','lab_license','other');
+
+create type public.booking_status as enum
+  ('pending','confirmed','completed','rejected','cancelled','no_show','expired');
+
+create type public.collection_type as enum ('walk_in','home_collection');
+create type public.payment_status as enum ('unpaid','paid','refunded','waived');
+create type public.item_type as enum ('test','package');
+create type public.notification_channel as enum ('in_app','email');
+create type public.outbox_status as enum ('pending','processing','sent','failed','dead');
+create type public.complaint_status as enum ('open','under_review','resolved','dismissed');
+```
+
+## 4. Tables
+
+### 4.1 `profiles`
+
+Mirrors `auth.users` 1:1. Identity (email, password, MFA) stays in GoTrue; app attributes live here.
+
+```sql
+create table public.profiles (
+  id            uuid primary key references auth.users(id) on delete restrict,
+  email         citext not null,
+  full_name     text not null check (char_length(full_name) between 2 and 120),
+  phone         text check (phone ~ '^\+?[0-9]{10,15}$'),
+  avatar_path   text,
+  preferred_city text default 'Indore',
+  consent_version text,   -- privacy-notice version accepted (DPDP evidence)
+  consent_at    timestamptz,
+  deleted_at    timestamptz,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index profiles_email_key on public.profiles (email) where deleted_at is null;
+```
+
+- `on delete restrict` is deliberate: deleting `auth.users` must go through `anonymise_account()` so bookings keep referential integrity and legal traceability (ADR-011).
+- `profiles.email` is denormalised from `auth.users` by trigger for admin listing (PostgREST cannot join `auth`). It is PII: admin-only read, never exposed anonymously.
+
+### 4.2 `user_roles`
+
+```sql
+create table public.user_roles (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  role       public.app_role not null,
+  granted_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (user_id, role)
+);
+create index user_roles_user_idx on public.user_roles (user_id);
+```
+
+`patient` is granted on signup. `lab_owner` on lab-owner signup. `lab_staff` never granted globally in MVP — authority comes from `laboratory_members`. `admin` is granted only by an existing admin or via a documented break-glass migration.
+
+### 4.3 `laboratories`
+
+```sql
+create table public.laboratories (
+  id                uuid primary key default gen_random_uuid(),
+  slug              citext not null unique check (slug ~ '^[a-z0-9-]{3,80}$'),
+  name              text not null check (char_length(name) between 2 and 160),
+  legal_name        text,
+  description       text check (char_length(description) <= 4000),
+  logo_path         text,
+  status            public.laboratory_status not null default 'draft',
+  phone             text not null,
+  email             citext not null,
+  website           text,
+  registration_number text,        -- Clinical Establishments registration
+  gstin             text check (gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]{3}$'),
+  nabl_accredited   boolean not null default false,
+  established_year  smallint check (established_year between 1900 and 2100),
+
+  home_collection_available boolean not null default false,
+  home_collection_fee_paise bigint not null default 0 check (home_collection_fee_paise >= 0),
+  home_collection_radius_km  numeric(5,2) check (home_collection_radius_km between 0 and 50),
+  daily_home_collection_capacity smallint check (daily_home_collection_capacity > 0),
+
+  rating_avg        numeric(3,2) not null default 0 check (rating_avg between 0 and 5),
+  rating_count      integer not null default 0 check (rating_count >= 0),
+
+  created_by        uuid not null references public.profiles(id),
+  verified_at       timestamptz,
+  suspended_at      timestamptz,
+  archived_at       timestamptz,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+
+  constraint lab_verified_requires_date
+    check ((status = 'verified') = (verified_at is not null)),
+  constraint lab_home_collection_config
+    check (not home_collection_available or (home_collection_radius_km is not null
+           and daily_home_collection_capacity is not null))
+);
+create index laboratories_status_idx on public.laboratories (status) where archived_at is null;
+create index laboratories_name_trgm on public.laboratories using gin (name gin_trgm_ops);
+create index laboratories_public_idx on public.laboratories (id)
+  where status = 'verified' and archived_at is null;
+```
+
+### 4.4 `laboratory_members`
+
+The authority table. **A global `lab_owner` role grants nothing without a row here.**
+
+```sql
+create table public.laboratory_members (
+  laboratory_id uuid not null references public.laboratories(id) on delete cascade,
+  user_id       uuid not null references public.profiles(id) on delete cascade,
+  role          public.lab_member_role not null,
+  is_active     boolean not null default true,
+  invited_by    uuid references public.profiles(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  primary key (laboratory_id, user_id)
+);
+create index laboratory_members_user_idx on public.laboratory_members (user_id) where is_active;
+create unique index laboratory_members_one_owner_idx
+  on public.laboratory_members (laboratory_id)
+  where role = 'owner' and is_active;
+```
+
+Deleting/demoting the last owner is blocked by a trigger (`enforce_lab_has_owner`). Ownership transfer is a single RPC, not two implicit updates.
+
+### 4.5 `laboratory_addresses`
+
+```sql
+create table public.laboratory_addresses (
+  id            uuid primary key default gen_random_uuid(),
+  laboratory_id uuid not null references public.laboratories(id) on delete cascade,
+  label         text not null default 'Main',
+  line1         text not null,
+  line2         text,
+  locality      text not null,
+  city          text not null default 'Indore',
+  state         text not null default 'Madhya Pradesh',
+  pincode       text not null check (pincode ~ '^[1-9][0-9]{5}$'),
+  landmark      text,
+  latitude      double precision check (latitude between -90 and 90),
+  longitude     double precision check (longitude between -180 and 180),
+  geo           geography(Point,4326) generated always as
+                (case when latitude is not null and longitude is not null
+                  then st_setsrid(st_makepoint(longitude, latitude), 4326)::geography end) stored,
+  is_primary    boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index laboratory_addresses_one_primary_idx
+  on public.laboratory_addresses (laboratory_id) where is_primary;
+create index laboratory_addresses_geo_idx on public.laboratory_addresses using gist (geo);
+create index laboratory_addresses_pincode_idx on public.laboratory_addresses (pincode);
+```
+
+MVP is single-branch (`is_primary` only). Multi-branch is additive: drop the unique index, add `is_active`, and make booking carry `address_id`.
+
+### 4.6 Verification: `laboratory_verifications` + `laboratory_documents`
+
+Verification is a **versioned submission**, not a boolean. This gives an audit trail of what was reviewed, when, by whom, and what changed.
+
+```sql
+create table public.laboratory_verifications (
+  id            uuid primary key default gen_random_uuid(),
+  laboratory_id uuid not null references public.laboratories(id) on delete cascade,
+  version       integer not null,
+  status        public.verification_status not null default 'submitted',
+  submitted_by  uuid not null references public.profiles(id),
+  submitted_at  timestamptz not null default now(),
+  reviewed_by   uuid references public.profiles(id) on delete set null,
+  reviewed_at   timestamptz,
+  decision_note text check (char_length(decision_note) between 20 and 2000),
+  unique (laboratory_id, version),
+  constraint verification_decision_complete check (
+    status in ('submitted','under_review')
+    or (reviewed_by is not null and reviewed_at is not null and decision_note is not null)
+  )
+);
+
+create table public.laboratory_documents (
+  id              uuid primary key default gen_random_uuid(),
+  verification_id uuid not null references public.laboratory_verifications(id) on delete cascade,
+  laboratory_id   uuid not null references public.laboratories(id) on delete cascade,
+  doc_type        public.document_type not null,
+  storage_path    text not null unique,
+  file_name       text not null,
+  mime_type       text not null check (mime_type in ('application/pdf','image/jpeg','image/png')),
+  size_bytes      bigint not null check (size_bytes between 1 and 5242880),
+  uploaded_by     uuid not null references public.profiles(id),
+  created_at      timestamptz not null default now()
+);
+create index laboratory_documents_verification_idx on public.laboratory_documents (verification_id);
+```
+
+`storage_path` follows `{laboratory_id}/{verification_id}/{uuid}.{ext}` — the prefix is the tenancy boundary enforced in storage policies.
+
+### 4.7 `test_categories` and `diagnostic_tests`
+
+**The canonical catalog.** One row per real-world test, independent of any lab.
+
+```sql
+create table public.test_categories (
+  id          uuid primary key default gen_random_uuid(),
+  slug        citext not null unique,
+  name        text not null,
+  description text,
+  icon        text,
+  sort_order  smallint not null default 100,
+  is_active   boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create table public.diagnostic_tests (
+  id               uuid primary key default gen_random_uuid(),
+  category_id      uuid not null references public.test_categories(id) on delete restrict,
+  slug             citext not null unique,
+  name             text not null check (char_length(name) between 2 and 200),
+  short_name       text,
+  aliases          text[] not null default '{}',
+  description      text,
+  sample_type      text,          -- blood, urine, swab…
+  container        text,
+  fasting_required boolean not null default false,
+  fasting_hours    smallint check (fasting_hours between 0 and 24),
+  report_tat_hours integer check (report_tat_hours > 0),
+  is_active        boolean not null default true,
+  search_vector    tsvector generated always as (
+                     to_tsvector('english',
+                       coalesce(name,'') || ' ' || coalesce(short_name,'') || ' ' ||
+                       coalesce(array_to_string(aliases,' '),''))
+                   ) stored,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  constraint fasting_requires_hours check (not fasting_required or fasting_hours is not null)
+);
+create index diagnostic_tests_search_idx on public.diagnostic_tests using gin (search_vector);
+create index diagnostic_tests_name_trgm on public.diagnostic_tests using gin (name gin_trgm_ops);
+create index diagnostic_tests_category_idx on public.diagnostic_tests (category_id) where is_active;
+```
+
+Duplicate control: slug uniqueness + a `merge_diagnostic_tests(source, target)` admin RPC that repoints `laboratory_tests`/`package_tests` inside a transaction, then deactivates the source. Booking items keep their name snapshot, so history is unaffected.
+
+### 4.8 `laboratory_tests` — the price book
+
+```sql
+create table public.laboratory_tests (
+  id                  uuid primary key default gen_random_uuid(),
+  laboratory_id       uuid not null references public.laboratories(id) on delete cascade,
+  diagnostic_test_id  uuid not null references public.diagnostic_tests(id) on delete restrict,
+  price_paise         bigint not null check (price_paise > 0),
+  list_price_paise    bigint check (list_price_paise is null or list_price_paise >= price_paise),
+  is_available        boolean not null default true,
+  home_collection_available boolean not null default true,
+  report_tat_hours    integer check (report_tat_hours > 0),
+  preparation_notes   text,
+  updated_by          uuid references public.profiles(id) on delete set null,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  unique (laboratory_id, diagnostic_test_id),
+  unique (laboratory_id, id)   -- enables composite FKs from package_tests
+);
+create index laboratory_tests_offer_idx
+  on public.laboratory_tests (diagnostic_test_id, price_paise)
+  where is_available;
+create index laboratory_tests_lab_idx on public.laboratory_tests (laboratory_id);
+```
+
+The `(laboratory_id, diagnostic_test_id)` uniqueness is the core of the pricing model: **one canonical identity, many prices.**
+
+### 4.9 `test_packages` and `package_tests`
+
+```sql
+create table public.test_packages (
+  id            uuid primary key default gen_random_uuid(),
+  laboratory_id uuid not null references public.laboratories(id) on delete cascade,
+  name          text not null check (char_length(name) between 2 and 160),
+  description   text,
+  price_paise   bigint not null check (price_paise > 0),
+  list_price_paise bigint check (list_price_paise is null or list_price_paise >= price_paise),
+  is_active     boolean not null default true,
+  home_collection_available boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (laboratory_id, name),
+  unique (id, laboratory_id)
+);
+
+create table public.package_tests (
+  package_id         uuid not null,
+  laboratory_id      uuid not null,
+  diagnostic_test_id uuid not null,
+  primary key (package_id, diagnostic_test_id),
+  -- tenancy: package must belong to the same lab
+  foreign key (package_id, laboratory_id)
+    references public.test_packages (id, laboratory_id) on delete cascade,
+  -- tenancy: the lab must actually offer the test
+  foreign key (laboratory_id, diagnostic_test_id)
+    references public.laboratory_tests (laboratory_id, diagnostic_test_id) on delete restrict
+);
+```
+
+Composite FKs make it **impossible** to build a package containing another lab's test, or a test the lab does not sell. This is enforced by the database, not by application code.
+
+### 4.10 `bookings`
+
+```sql
+create table public.bookings (
+  id                uuid primary key default gen_random_uuid(),
+  booking_number    text not null unique,             -- LS-2601-000123
+  patient_id        uuid not null references public.profiles(id) on delete restrict,
+  laboratory_id     uuid not null references public.laboratories(id) on delete restrict,
+  status            public.booking_status not null default 'pending',
+  collection_type   public.collection_type not null,
+
+  scheduled_date    date not null,
+  scheduled_slot    text check (scheduled_slot ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+
+  patient_name      text not null,
+  patient_phone     text not null check (patient_phone ~ '^\+?[0-9]{10,15}$'),
+  patient_email     citext,
+
+  address_line      text,
+  address_locality  text,
+  address_city      text,
+  address_pincode   text check (address_pincode ~ '^[1-9][0-9]{5}$'),
+  address_latitude  double precision,
+  address_longitude double precision,
+
+  notes             text check (char_length(notes) <= 1000),
+
+  subtotal_paise        bigint not null check (subtotal_paise >= 0),
+  discount_paise        bigint not null default 0 check (discount_paise >= 0),
+  home_collection_fee_paise bigint not null default 0 check (home_collection_fee_paise >= 0),
+  total_paise           bigint not null check (total_paise >= 0),
+
+  payment_mode      text not null default 'pay_at_lab' check (payment_mode in ('pay_at_lab')),
+  payment_status    public.payment_status not null default 'unpaid',
+
+  client_request_id uuid not null,
+  cancellation_reason text,
+  cancelled_by      uuid references public.profiles(id) on delete set null,
+
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  confirmed_at timestamptz,
+  completed_at timestamptz,
+  closed_at    timestamptz,
+
+  unique (patient_id, client_request_id),
+  constraint home_collection_requires_address check (
+    collection_type <> 'home_collection'
+    or (address_line is not null and address_locality is not null
+        and address_pincode is not null and address_latitude is not null
+        and address_longitude is not null and scheduled_slot is not null)
+  ),
+  constraint total_math check (
+    total_paise = subtotal_paise - discount_paise + home_collection_fee_paise
+  ),
+  constraint cancelled_needs_reason check (
+    status <> 'cancelled' or (cancellation_reason is not null and cancelled_by is not null)
+  )
+);
+create index bookings_patient_idx on public.bookings (patient_id, created_at desc);
+create index bookings_lab_status_idx on public.bookings (laboratory_id, status, scheduled_date);
+create index bookings_open_idx on public.bookings (laboratory_id, created_at)
+  where status in ('pending','confirmed');
+create index bookings_number_idx on public.bookings (booking_number);
+create index bookings_expiry_idx on public.bookings (created_at) where status = 'pending';
+```
+
+`total_math` is a CHECK, not a trigger: the arithmetic invariant can never drift.
+
+### 4.11 `booking_items` (immutable price snapshot)
+
+```sql
+create table public.booking_items (
+  id                 uuid primary key default gen_random_uuid(),
+  booking_id         uuid not null references public.bookings(id) on delete cascade,
+  item_type          public.item_type not null,
+  diagnostic_test_id uuid references public.diagnostic_tests(id) on delete set null,
+  package_id         uuid references public.test_packages(id) on delete set null,
+  name_snapshot      text not null,
+  unit_price_paise   bigint not null check (unit_price_paise > 0),
+  quantity           smallint not null default 1 check (quantity between 1 and 10),
+  line_total_paise   bigint not null check (line_total_paise = unit_price_paise * quantity),
+  constraint item_reference_matches_type check (
+    (item_type = 'test'    and diagnostic_test_id is not null and package_id is null) or
+    (item_type = 'package' and package_id is not null and diagnostic_test_id is null)
+  )
+);
+create index booking_items_booking_idx on public.booking_items (booking_id);
+create index booking_items_test_idx on public.booking_items (diagnostic_test_id);
+```
+
+No UPDATE/DELETE policy exists for `authenticated` — items are write-once.
+
+### 4.12 `booking_status_history` (append-only)
+
+```sql
+create table public.booking_status_history (
+  id           bigint generated always as identity primary key,
+  booking_id   uuid not null references public.bookings(id) on delete cascade,
+  from_status  public.booking_status,
+  to_status    public.booking_status not null,
+  actor_id     uuid references public.profiles(id) on delete set null,
+  actor_kind   text not null check (actor_kind in ('patient','lab_member','admin','system')),
+  reason       text check (char_length(reason) <= 1000),
+  created_at   timestamptz not null default now()
+);
+create index booking_history_booking_idx on public.booking_status_history (booking_id, created_at);
+```
+
+### 4.13 `reviews`
+
+```sql
+create table public.reviews (
+  id             uuid primary key default gen_random_uuid(),
+  booking_id     uuid not null unique references public.bookings(id) on delete restrict,
+  laboratory_id  uuid not null references public.laboratories(id) on delete cascade,
+  patient_id     uuid not null references public.profiles(id) on delete cascade,
+  rating         smallint not null check (rating between 1 and 5),
+  comment        text check (char_length(comment) between 1 and 2000),
+  is_visible     boolean not null default true,
+  moderated_by   uuid references public.profiles(id) on delete set null,
+  moderated_at   timestamptz,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index reviews_lab_idx on public.reviews (laboratory_id, created_at desc) where is_visible;
+```
+
+Insert policy requires the referenced booking to be `completed` and owned by `auth.uid()`. A trigger recomputes `laboratories.rating_avg/rating_count` on insert/update/visibility change — denormalised for search sorting, recomputed from source every time (no incremental drift).
+
+### 4.14 `notifications` + `notification_outbox`
+
+```sql
+create table public.notifications (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  type       text not null,                 -- booking.confirmed, lab.verified, complaint.reply
+  title      text not null,
+  body       text not null,
+  data       jsonb not null default '{}',   -- ids only, never PII
+  read_at    timestamptz,
+  created_at timestamptz not null default now()
+);
+create index notifications_user_idx on public.notifications (user_id, created_at desc);
+create index notifications_unread_idx on public.notifications (user_id)
+  where read_at is null;
+
+create table public.notification_outbox (
+  id              bigint generated always as identity primary key,
+  notification_id uuid references public.notifications(id) on delete cascade,
+  channel         public.notification_channel not null,
+  recipient       citext not null,
+  subject         text,
+  payload         jsonb not null,
+  status          public.outbox_status not null default 'pending',
+  attempts        smallint not null default 0,
+  last_error      text,
+  scheduled_at    timestamptz not null default now(),
+  sent_at         timestamptz,
+  created_at      timestamptz not null default now()
+);
+create index outbox_pending_idx on public.notification_outbox (scheduled_at)
+  where status in ('pending','failed');
+```
+
+No policy grants `authenticated` access to the outbox — it is service-role only. Realtime is enabled on `notifications` with a filter on `user_id=eq.{uid}` (Realtime respects RLS for Postgres changes).
+
+### 4.15 `complaints`
+
+```sql
+create table public.complaints (
+  id             uuid primary key default gen_random_uuid(),
+  complainant_id uuid not null references public.profiles(id) on delete restrict,
+  laboratory_id  uuid references public.laboratories(id) on delete set null,
+  booking_id     uuid references public.bookings(id) on delete set null,
+  subject        text not null check (char_length(subject) between 5 and 200),
+  description    text not null check (char_length(description) between 20 and 4000),
+  status         public.complaint_status not null default 'open',
+  assigned_to    uuid references public.profiles(id) on delete set null,
+  resolution     text,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  resolved_at    timestamptz
+);
+create index complaints_status_idx on public.complaints (status, created_at);
+```
+
+### 4.16 `audit_logs` (append-only, admin-read)
+
+```sql
+create table public.audit_logs (
+  id          bigint generated always as identity primary key,
+  actor_id    uuid references public.profiles(id) on delete set null,
+  actor_role  public.app_role,
+  action      text not null,              -- booking.status_changed, lab.verified
+  entity_type text not null,
+  entity_id   uuid,
+  before      jsonb,
+  after       jsonb,
+  ip          inet,
+  user_agent  text,
+  created_at  timestamptz not null default now()
+);
+create index audit_entity_idx on public.audit_logs (entity_type, entity_id, created_at desc);
+create index audit_actor_idx  on public.audit_logs (actor_id, created_at desc);
+```
+
+Written by triggers on: `user_roles`, `laboratories.status`, `laboratory_verifications`, `bookings` (status/price), `laboratory_tests` (price changes), `complaints.status`. `before/after` contain changed fields only, with no patient contact data.
+
+### 4.17 Supporting tables
+
+```sql
+create table public.lab_operating_hours (
+  laboratory_id uuid not null references public.laboratories(id) on delete cascade,
+  day_of_week   smallint not null check (day_of_week between 0 and 6),
+  opens_at      time,
+  closes_at     time,
+  is_closed     boolean not null default false,
+  primary key (laboratory_id, day_of_week),
+  constraint hours_valid check (is_closed or (opens_at is not null and closes_at is not null
+                                              and opens_at < closes_at))
+);
+
+create table public.app_settings (
+  key        text primary key,
+  value      jsonb not null,
+  is_public  boolean not null default false,
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+```
+
+`app_settings` holds platform config (city list, booking SLA hours, default cancellation window). Public keys (city, SLA copy) are readable anonymously; the rest admin-only.
+
+## 5. Booking state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : patient creates
+    pending --> confirmed : lab member
+    pending --> rejected : lab member (reason)
+    pending --> cancelled : patient
+    pending --> expired : system (SLA 24h)
+    confirmed --> completed : lab member
+    confirmed --> cancelled : patient (before cutoff) / lab (reason)
+    confirmed --> no_show : lab member
+    rejected --> [*]
+    cancelled --> [*]
+    completed --> [*]
+    no_show --> [*]
+    expired --> [*]
+```
+
+| From | To | Allowed actor | Extra rule |
+|---|---|---|---|
+| pending | confirmed | owner, manager, staff of lab | lab is `verified` and not suspended |
+| pending | rejected | owner, manager, staff | reason required (≥10 chars) |
+| pending | cancelled | patient (owner of booking) | anytime while pending |
+| pending | expired | system | `now() > created_at + sla_hours` |
+| confirmed | completed | owner, manager, staff | `scheduled_date <= today` advisory only |
+| confirmed | cancelled | patient | `now() < slot_start - cutoff_hours` |
+| confirmed | cancelled | owner, manager | reason required |
+| confirmed | no_show | owner, manager, staff | after scheduled slot |
+
+Enforcement lives in `public.transition_booking(uuid, booking_status, text)`:
+1. `select ... for update` on the booking (serialises concurrent transitions).
+2. Resolve `actor_kind` from `auth.uid()` + membership/admin check.
+3. Look up the matrix; raise `CONFLICT` if not permitted.
+4. Write history, timestamps, notification rows, audit row — same transaction.
+
+Terminal states are immutable: the matrix has no outgoing edges, and a trigger rejects any direct status write that is not part of a sanctioned RPC (`set_config('labscout.transition', ...)` guard).
+
+## 6. RPC contracts
+
+| RPC | Security | Purpose |
+|---|---|---|
+| `create_booking(payload jsonb)` | definer | Validate + price + insert booking/items/history/notifications atomically |
+| `transition_booking(booking_id uuid, next booking_status, reason text)` | definer | State machine + authorization + history |
+| `bulk_upsert_lab_tests(lab_id uuid, items jsonb)` | definer | All-or-nothing price book update |
+| `submit_laboratory_for_verification(lab_id uuid)` | definer | Completeness checks → `pending_verification` |
+| `review_laboratory_verification(verification_id uuid, decision verification_status, note text)` | definer | Admin decision + lab status sync |
+| `invite_lab_member(lab_id uuid, email citext, role lab_member_role)` | definer | Owner-only; attaches existing user or creates pending invite |
+| `transfer_lab_ownership(lab_id uuid, new_owner uuid)` | definer | Atomic owner swap |
+| `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe |
+| `delete_my_account()` | definer | Anonymise profile, retain bookings |
+| `search_test_offers(...)` | invoker | Filtered, paginated price comparison |
+| `search_laboratories(...)` | invoker | Filtered, paginated lab directory |
+| `lab_dashboard_stats(lab_id uuid)` | definer | Aggregates for owner console |
+| `admin_platform_metrics()` | definer | Admin dashboard |
+
+All definer functions start with `set search_path = ''` and use fully qualified names. Every one begins with explicit authorization; `security definer` bypasses RLS, so the function *is* the policy.
+
+### `create_booking` validation order
+
+1. `auth.uid()` present, profile not deleted, `email_confirmed_at` not null.
+2. Rate limit: ≤10 bookings/hour/patient (`private.rate_limit`).
+3. Lab exists, `status='verified'`, not suspended/archived.
+4. Every item's `laboratory_tests` row exists, `is_available`, belongs to that lab (`select ... for share`).
+5. Home collection: lab supports it; distance from lab geo to submitted point ≤ `home_collection_radius_km`; daily capacity not exceeded; slot inside operating hours.
+6. `scheduled_date` between today and today+30.
+7. Recompute `subtotal`, `fee`, `total` from DB. **Client-submitted prices are ignored entirely.**
+8. Insert booking (idempotent on `(patient_id, client_request_id)`), items, initial history, audit, notifications + outbox.
+9. Return `(booking_id, booking_number, total_paise)`.
+
+## 7. Public read models (security_invoker)
+
+```sql
+create view public.v_public_lab_tests
+with (security_invoker = true) as
+select
+  lt.id as offer_id,
+  lt.laboratory_id,
+  l.slug as laboratory_slug,
+  l.name as laboratory_name,
+  l.rating_avg,
+  l.rating_count,
+  la.locality,
+  la.pincode,
+  la.latitude,
+  la.longitude,
+  dt.id as diagnostic_test_id,
+  dt.slug as test_slug,
+  dt.name as test_name,
+  dt.short_name,
+  tc.name as category_name,
+  lt.price_paise,
+  lt.list_price_paise,
+  lt.home_collection_available,
+  lt.report_tat_hours,
+  lt.updated_at as price_updated_at
+from public.laboratory_tests lt
+join public.laboratories l on l.id = lt.laboratory_id
+join public.laboratory_addresses la on la.laboratory_id = l.id and la.is_primary
+join public.diagnostic_tests dt on dt.id = lt.diagnostic_test_id
+join public.test_categories tc on tc.id = dt.category_id
+where lt.is_available and l.status = 'verified' and l.archived_at is null
+  and dt.is_active and tc.is_active;
+```
+
+Even though the `WHERE` clause already filters, RLS remains the authority — defence in depth. `security_invoker` is non-negotiable (ADR-004).
+
+Search RPC sorts: `relevance` (ts_rank), `price_asc`, `price_desc`, `distance` (`st_distance`), `rating`. Pagination: 20/page, keyset cursor `(sort_value, offer_id)`; offset only inside admin tables.
+
+## 8. RLS matrix
+
+`S`=select, `I`=insert, `U`=update, `D`=delete, `–`=no access.
+
+| Table | anon | patient | lab member | admin |
+|---|---|---|---|---|
+| profiles | – | S/U own (name, phone, avatar, city) | S/U own | S all |
+| user_roles | – | S own | S own | S/I/D all |
+| laboratories | S verified only | S verified | S own labs; U own (non-status cols) | S/U all |
+| laboratory_members | – | S own rows | S same-lab | S/I/U/D all |
+| laboratory_addresses | S of verified labs | S of verified labs | S/U own | S/U all |
+| laboratory_verifications | – | – | S own lab | S/U all |
+| laboratory_documents | – | – | S/I own lab (own verification) | S all |
+| test_categories | S active | S active | S active | S/I/U all |
+| diagnostic_tests | S active | S active | S active | S/I/U all |
+| laboratory_tests | S available+verified | S available+verified | S/I/U/D own lab | S/I/U all |
+| test_packages | S active+verified | S active+verified | S/I/U/D own lab | S/I/U all |
+| package_tests | S of public packages | S of public packages | S/I/D own lab | S all |
+| bookings | – | S own; I via RPC only | S lab; U **never** (RPC only) | S all; U never |
+| booking_items | – | S own booking | S lab booking | S all |
+| booking_status_history | – | S own booking | S lab booking | S all |
+| reviews | S visible | S visible; I own completed booking | S own lab | S/I/U/D all |
+| notifications | – | S/U own (read_at) | S/U own | S all |
+| notification_outbox | – | – | – | – (service role) |
+| complaints | – | S/I own | S about own lab | S/U all |
+| audit_logs | – | – | – | S only (no U/D ever) |
+| lab_operating_hours | S verified labs | S verified labs | S/I/U/D own | S/U all |
+| app_settings | S public keys | S public keys | S public keys | S/I/U all |
+
+Helper functions (schema `private`, not exposed by PostgREST):
+
+```sql
+create or replace function private.has_role(p_role public.app_role)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.user_roles
+                 where user_id = auth.uid() and role = p_role);
+$$;
+
+create or replace function private.is_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.has_role('admin');
+$$;
+
+create or replace function private.is_lab_member(p_lab uuid, p_roles public.lab_member_role[] default null)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.laboratory_members m
+                 where m.laboratory_id = p_lab and m.user_id = auth.uid()
+                   and m.is_active and (p_roles is null or m.role = any(p_roles)));
+$$;
+
+create or replace function private.is_email_verified() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from auth.users
+                 where id = auth.uid() and email_confirmed_at is not null);
+$$;
+```
+
+Policies call these helpers instead of sub-selecting `user_roles` inline — that is what prevents infinite recursion in RLS.
+
+Representative policies:
+
+```sql
+alter table public.bookings enable row level security;
+
+create policy bookings_patient_read on public.bookings
+  for select to authenticated
+  using (patient_id = (select auth.uid()));
+
+create policy bookings_lab_read on public.bookings
+  for select to authenticated
+  using (private.is_lab_member(laboratory_id));
+
+create policy bookings_admin_read on public.bookings
+  for select to authenticated
+  using (private.is_admin());
+
+-- deliberately no INSERT/UPDATE/DELETE policies: writes go through RPCs
+```
+
+`(select auth.uid())` is wrapped in a subselect so Postgres caches it once per statement instead of once per row — measurable on large scans.
+
+## 9. Functions, triggers, jobs
+
+| Object | Type | Purpose |
+|---|---|---|
+| `set_updated_at()` | trigger fn | Generic `updated_at` maintenance |
+| `sync_profile_email()` | trigger on `auth.users` | Keep `profiles.email` in sync |
+| `seed_patient_role()` | trigger on `profiles` insert | Grant `patient` |
+| `enforce_lab_has_owner()` | trigger on `laboratory_members` | Prevent orphan labs |
+| `guard_booking_status()` | trigger on `bookings` | Allow status change only with `labscout.transition` session flag set by RPC |
+| `audit_row_change()` | trigger fn | Write `audit_logs` for configured tables |
+| `refresh_lab_rating()` | trigger on `reviews` | Recompute aggregates |
+| `enqueue_booking_notification()` | trigger on `booking_status_history` | Insert in-app + outbox rows |
+| `expire_stale_bookings()` | `pg_cron` every 15 min | `pending` older than SLA → `expired` |
+| `purge_expired_outbox()` | `pg_cron` daily | Retention on sent/failed rows |
+
+## 10. Migration plan
+
+Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the timestamp decides apply order.
+
+| Migration | Contents |
+|---|---|
+| `20261118090000_init` | Extensions, `private` schema, enums, `set_updated_at`, `health_check()` |
+| `20261118090100_identity` | `profiles`, `user_roles`, helpers, auth triggers, RLS |
+| `0003_laboratories` | Labs, members, addresses, hours, verification, documents, RLS, storage bucket policies |
+| `0004_catalog` | Categories, tests, lab tests, packages, package tests, views, RLS |
+| `0005_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
+| `0006_engagement` | Reviews, notifications, outbox, complaints, audit, jobs |
+| `0007_search` | Search RPCs, indexes, `app_settings` seed |
+| `0008_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
+
+Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.
+
+## 11. Data lifecycle
+
+| Data | Retention | Deletion behaviour |
+|---|---|---|
+| `profiles` | Until user deletes | Anonymised: name → `Deleted user`, email/phone scrubbed, `deleted_at` set; auth user banned |
+| `bookings` + items | 3 years (legal/financial trace) | Never hard-deleted; patient link retained (anonymised profile) |
+| `booking_status_history`, `audit_logs` | 3 years | Append-only, no delete policy |
+| `laboratory_documents` | Until verification + 1 year after lab closure | Storage object removed via Edge Function, row retained as tombstone |
+| `notifications` | 12 months | Purged by cron |
+| `notification_outbox` | 30 days after sent | Purged by cron |
+| `reviews` | Life of lab | Hidden, not deleted, on moderation |

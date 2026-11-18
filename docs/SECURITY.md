@@ -1,0 +1,230 @@
+# LabScout — Security Design & Threat Model
+
+Status: design baseline. Every control listed as **MVP** must exist before launch; **Next** items are tracked, not silently dropped.
+
+---
+
+## 1. Security objectives
+
+| # | Objective | Failure mode we are preventing |
+|---|---|---|
+| S1 | A user can only read/write their own personal data | IDOR via changed UUIDs in PostgREST queries |
+| S2 | A lab member can only act on their own laboratory | Cross-tenant price/booking manipulation |
+| S3 | Only admins perform trust decisions | Self-verification, privilege escalation |
+| S4 | Booking prices cannot be influenced by the client | Under-payment, price tampering |
+| S5 | Patient PII is never public or logged | Scraping, log leakage, insider misuse |
+| S6 | Uploaded documents are not executable or publicly reachable | Malware hosting, document leakage |
+| S7 | Abuse is rate-limited and auditable | Spam bookings, review bombing, enumeration |
+
+## 2. Authentication
+
+Delegated to Supabase GoTrue, configured deliberately:
+
+| Control | Setting |
+|---|---|
+| Email + password | Enabled, min length 10, zxcvbn strength check on the client |
+| Email confirmation | **Required** before booking, complaint, or review (`mailer_autoconfirm = false`) |
+| Password reset | Email link, single-use, 1h expiry |
+| Session | JWT access token 1h, refresh token rotation enabled, reuse detection on |
+| MFA | TOTP available to all; **mandatory for `admin`** (enforced by an `aal2` check in the admin guard *and* in admin RPCs) |
+| Social login | Disabled for MVP (fewer account-takeover paths) |
+| Leaked password protection | Enabled (HaveIBeenPwned check) |
+| Signup enumeration | Generic "check your email" response regardless of whether the address exists |
+
+Client storage: `supabase-js` persists the session in `localStorage`. This is XSS-sensitive, so the XSS controls in §7 are load-bearing, not optional. We do not roll our own cookie session.
+
+Admin MFA enforcement in RPCs:
+
+```sql
+-- inside every admin RPC, before any write
+if not private.is_admin() then raise exception 'FORBIDDEN'; end if;
+if (auth.jwt() ->> 'aal') is distinct from 'aal2' then
+  raise exception 'MFA_REQUIRED';
+end if;
+```
+
+## 3. Authorization model
+
+Two orthogonal dimensions:
+
+1. **Global role** (`user_roles`) — what kind of account this is: `patient`, `lab_owner`, `lab_staff`, `admin`. Used for routing and coarse capability.
+2. **Relationship** (`laboratory_members`) — what this user may do *to a specific lab*: `owner`, `manager`, `staff`.
+
+Effective permission = relationship, never role alone. A user with the `lab_owner` role and no membership row can do nothing.
+
+| Capability | patient | lab staff | lab manager | lab owner | admin |
+|---|---|---|---|---|---|
+| Read own bookings | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Create booking | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Read lab's bookings | – | ✓ | ✓ | ✓ | ✓ |
+| Transition booking | – | ✓ | ✓ | ✓ | ✓ |
+| Edit lab profile | – | – | ✓ | ✓ | ✓ |
+| Manage prices/packages | – | – | ✓ | ✓ | ✓ |
+| Manage staff | – | – | – | ✓ | ✓ |
+| Submit for verification | – | – | – | ✓ | ✓ |
+| Approve verification | – | – | – | – | ✓ |
+| Suspend lab | – | – | – | – | ✓ |
+| Grant roles | – | – | – | – | ✓ |
+| Read audit log | – | – | – | – | ✓ |
+
+Enforcement points, in order: RLS policy → RPC authorization → database constraint. UI guards are cosmetic.
+
+### 3.1 RLS rules that are easy to get wrong
+
+| Pitfall | Rule |
+|---|---|
+| `SECURITY DEFINER` functions bypass RLS | Every definer function performs explicit `auth.uid()` + relationship checks as its first statements |
+| Views default to definer semantics in PG15 | All public read models declare `security_invoker = true` |
+| Recursive policy on `user_roles` | Policies call `private.has_role()` (definer) instead of selecting `user_roles` inline |
+| `auth.uid()` re-evaluated per row | Always `(select auth.uid())` in policies |
+| Update policies without `WITH CHECK` | Every `for update` policy declares both `using` and `with check` |
+| Forgetting `force row level security` | Table owners bypass RLS; we never grant table ownership to app roles, and migrations run as `postgres` |
+| Policies granting `to public` | Policies are scoped `to authenticated` or `to anon` explicitly |
+
+## 4. Threat assessment (STRIDE)
+
+| # | Threat | Vector | Impact | Controls | Verify |
+|---|---|---|---|---|---|
+| T1 | **IDOR** — read another patient's booking | `GET /bookings?id=eq.<uuid>` | PII disclosure | RLS `patient_id = auth.uid()`; UUIDs non-sequential; 404-style empty results | pgTAP: patient B selects patient A's booking → 0 rows |
+| T2 | **Cross-tenant write** — edit another lab's prices | `PATCH /laboratory_tests?id=eq…` | Price manipulation, fraud | RLS via `is_lab_member`; `WITH CHECK` on `laboratory_id` | pgTAP: owner B updates lab A test → 0 rows affected |
+| T3 | **Privilege escalation** — self-grant admin | `POST /user_roles` | Full compromise | No INSERT policy for `authenticated`; role grants only via admin RPC | pgTAP: insert admin role → error |
+| T4 | **Price tampering** — submit ₹1 total | Crafted RPC payload | Revenue loss, dispute | Server recomputes from `laboratory_tests`; client prices discarded; `total_math` CHECK | RPC test with manipulated payload |
+| T5 | **Booking spam / DoS** | Scripted `create_booking` | Lab inbox flooding, cost | Verified email required, 10 bookings/h limit, 30-day date bound, per-IP edge limit | Load test + rate-limit test |
+| T6 | **Duplicate bookings** | Double click, retry storm | Operational noise | `unique(patient_id, client_request_id)` + idempotent return | Concurrent-insert test |
+| T7 | **Concurrent transition race** — two staff confirm and cancel | Parallel RPC calls | Inconsistent state | `SELECT … FOR UPDATE` inside RPC; matrix re-checked after lock | Concurrency test with two sessions |
+| T8 | **Malicious document upload** | SVG/HTML/exe as "certificate" | Stored XSS, malware distribution | MIME allowlist + magic-byte check, 5MB cap, private bucket, `Content-Disposition: attachment`, no public URL | Upload tests per MIME |
+| T9 | **Document leakage** | Guess storage path | Exposure of lab licences/ID proofs | Bucket private; path prefixed by `lab_id`; storage policy checks membership; admin uses 60s signed URLs | Storage policy test |
+| T10 | **XSS** — stored in lab description/review | `<img onerror>` | Session theft | React escaping by default; no `dangerouslySetInnerHTML`; strict CSP; output-length limits; review moderation | CSP report + XSS payload tests |
+| T11 | **SQL injection** | Filter strings, RPC payloads | Data breach | PostgREST parameterises; dynamic SQL only with `format('%I/%L')` + allowlists; no string concatenation of user input | Code review checklist |
+| T12 | **Enumeration** | Probing slugs/emails | Privacy, competitive intel | Uniform 404 for invisible rows; generic signup/reset responses; rate limits | Manual + automated probes |
+| T13 | **Review manipulation** | Fake accounts, self-review | Ranking integrity | Verified completed booking only, one review per booking, rate limit, moderation flags | RLS + trigger tests |
+| T14 | **Fake laboratory** | Plausible listing, no real entity | Patient harm, legal exposure | Mandatory document review, admin approval, audit trail, suspension, public badge semantics | Process test + seed data |
+| T15 | **Admin takeover** | Phished password | Platform-wide | Mandatory TOTP, `aal2` check in RPCs, no admin self-registration, audit of all admin actions | Auth config test |
+| T16 | **Log/PII leakage** | Error payloads, analytics | Privacy breach | No PHI in logs/URLs; Sentry `beforeSend` scrubbing; no patient name in query params | Log audit |
+| T17 | **DoS via expensive search** | `?q=` with pathological filters | Outage | Statement timeout, `limit` cap 50, indexes only, no `ILIKE '%…%'` on large tables | `EXPLAIN` review |
+| T18 | **CSRF** | Cross-site form post | Unauthorized action | Bearer tokens (not cookies) — not applicable; re-validate if we ever adopt cookie sessions | Design review |
+| T19 | **Business logic abuse** — book 50 slots to block a lab | Capacity exhaustion | Denial of service to other patients | Per-patient open-booking cap (3), daily capacity per lab, auto-expiry | RPC tests |
+| T20 | **Suspended lab keeps trading** | Existing session, cached UI | Unverified service delivery | RPC checks `status='verified'` at write time; suspension revokes all members' write paths via policy predicate | RPC test after suspension |
+
+## 5. Input validation
+
+Three layers, each with a distinct job:
+
+1. **Zod (client)** — UX: inline field errors, disabled submit. Never a security control.
+2. **Zod (shared schema)** — same schema validates the RPC payload shape before it is built, keeping client and server contracts aligned.
+3. **Postgres** — `CHECK`, `NOT NULL`, `UNIQUE`, FK, enum, and explicit `RAISE` in RPCs. **This is the control.**
+
+Specific rules:
+
+| Field | Rule |
+|---|---|
+| Names | 2–120 chars, trimmed, control chars stripped |
+| Phone | `^\+?[0-9]{10,15}$` |
+| Pincode | `^[1-9][0-9]{5}$` |
+| Prices | `> 0`, `<= 10_000_000` paise (₹1,00,000 sanity cap) |
+| Free text (description, notes, review) | length-capped, newline-normalised, rendered as text only |
+| Dates | within `[today, today+30]` |
+| Slugs | `^[a-z0-9-]{3,80}$` |
+| Coordinates | lat/lng range checks, mandatory for home collection |
+
+## 6. File upload security
+
+| Control | Implementation |
+|---|---|
+| Bucket | `lab-documents`, **private** |
+| Path | `{laboratory_id}/{verification_id}/{uuid}.{ext}` — first segment is the tenancy key |
+| Allowed types | `application/pdf`, `image/jpeg`, `image/png` (extension + MIME + magic bytes) |
+| Size | ≤ 5 MB (enforced in storage policy and again in metadata insert) |
+| Serving | Signed URLs, 60s TTL, admin-only; `Content-Disposition: attachment` |
+| Metadata | `laboratory_documents` row must match the storage object path (trigger verifies prefix ownership) |
+| Antivirus | **Next:** scan via Edge Function before marking verification `under_review` (ClamAV sidecar or provider API). Until then, PDFs are never rendered inline in the admin UI — download only. |
+| Public access | `storage.objects` has no anon policy for this bucket |
+
+## 7. Transport, headers, XSS hardening
+
+- HTTPS only; HSTS `max-age=31536000; includeSubDomains; preload`.
+- CSP: `default-src 'self'; img-src 'self' data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`. `unsafe-inline` for styles is required by the CSS-in-JS-free Tailwind pipeline only if runtime styles are injected — verified during hardening; target is to remove it.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` minimal.
+- No third-party scripts in the authenticated app (analytics limited to first-party or server-side).
+- All external links `rel="noopener noreferrer"`.
+
+## 8. Rate limiting
+
+| Surface | Limit | Mechanism |
+|---|---|---|
+| Auth (signup/login/reset) | Supabase built-in (30/h/IP for signup, 60/h for token) | GoTrue config |
+| `create_booking` | 10/h/user, 3 open bookings | `private.rate_limit()` (table + window counter, atomic upsert) |
+| Reviews | 5/day/user | same |
+| Complaints | 3/day/user | same |
+| Search | 120/min/IP | Edge/CDN rule |
+| Document upload | 20/day/lab | storage policy + counter |
+
+`private.rate_limit(p_key text, p_limit int, p_window interval) returns void` raises `RATE_LIMITED` and is called inside the definer RPC — so it cannot be bypassed by hitting PostgREST directly.
+
+## 9. Audit logging
+
+Logged: role grants/revocations, lab status changes, verification decisions, booking status transitions, price changes (old→new), complaint status changes, admin data access to documents, account anonymisation.
+
+Not logged: patient phone numbers, addresses, free-text complaint bodies (ids only). Audit rows are immutable: `authenticated` has `SELECT` for admins only; no `UPDATE`/`DELETE` policy exists; retention 3 years.
+
+## 10. Secrets and environment
+
+| Secret | Where |
+|---|---|
+| `SUPABASE_ANON_KEY` | Client bundle (public by design) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Edge Function secrets only; never `VITE_`-prefixed |
+| `RESEND_API_KEY` | Edge Function secrets |
+| `SENTRY_DSN` | Client (public) |
+| DB password | Supabase-managed; not in repo |
+
+`.env*` is gitignored except `.env.example` with placeholder values. CI uses repository secrets with environment protection rules. A secret-scanning step (gitleaks) runs in CI.
+
+## 11. Privacy & Indian regulatory posture
+
+**DPDP Act, 2023 (India)** — obligations we design for now:
+
+| Requirement | Implementation |
+|---|---|
+| Notice & consent | Consent checkbox at signup with link to Privacy Policy; consent version stored (`profiles.consent_version`, `consent_at`) — add in migration 0002 |
+| Purpose limitation | Contact data used only for booking coordination; no marketing without separate opt-in |
+| Data minimisation | No symptoms, no reports, no ID documents for patients |
+| Accuracy | Users can correct profile data; labs can correct listings |
+| Erasure | `delete_my_account()` anonymises profile, retains booking records as required for legal/financial traceability (documented in Privacy Policy) |
+| Grievance officer | Named contact published in Privacy Policy and footer |
+| Breach notification | Incident runbook → notify Data Protection Board and affected users per rules |
+| Children | 18+ only; DOB not collected in MVP, terms state eligibility |
+| Cross-border transfer | Supabase region selection documented; legal review required before launch (open decision) |
+
+**Healthcare-adjacent limits:** LabScout is an intermediary. It must not display test results, interpret reports, or imply clinical judgement. Lab listings must show the lab's registration number where legally required. Reports remain the lab's responsibility under the Clinical Establishments (Registration and Regulation) Act framework.
+
+## 12. Security testing plan
+
+| Layer | Test | Gate |
+|---|---|---|
+| RLS | pgTAP suite: for every table × every role, assert allowed and denied | CI, blocking |
+| RPC | pgTAP: illegal transitions, cross-tenant calls, price tampering, idempotency, rate limits | CI, blocking |
+| Concurrency | Two-session psql test for transition + booking races | Pre-release |
+| Storage | Policy tests for upload/read across tenants | CI |
+| Frontend | Playwright: guard bypass attempts (direct URL to `/admin`, `/lab`), expired session behaviour | CI |
+| Input | Fuzz RPC payloads (property-based with fast-check) | CI (nightly) |
+| Dependency | `npm audit` + Dependabot | CI (non-blocking, triaged weekly) |
+| Manual | OWASP ZAP baseline against staging before launch | Pre-release |
+
+## 13. Incident response (MVP runbook)
+
+1. **Detect** — Sentry alert, Supabase log alert, user report.
+2. **Contain** — rotate service key, revoke sessions (`auth.admin.signOut`), suspend affected lab, disable affected RPC via migration.
+3. **Assess** — query `audit_logs` for scope; identify affected users.
+4. **Notify** — legal determines DPDP notification duty within statutory window.
+5. **Remediate** — migration + test that reproduces the issue.
+6. **Post-mortem** — written, blameless, with a control added to §4 or §12.
+
+## 14. Known accepted risks (pre-launch)
+
+| Risk | Why accepted | Revisit |
+|---|---|---|
+| No antivirus on uploaded PDFs | Volume is low and admin downloads only | Before 25 labs |
+| No WAF beyond CDN rules | Small attack surface, rate limits in DB | On first abuse incident |
+| `localStorage` session storage | Standard for Supabase SPA; strict CSP mitigates | If CSP cannot be tightened |
+| No automated PII discovery in logs | Manual review + Sentry scrubbing | Before public launch |
+| SPA SEO limits | Documented in ADR-006 | Before marketing spend |

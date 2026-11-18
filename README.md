@@ -1,0 +1,138 @@
+# LabScout
+
+Diagnostic laboratory discovery and booking marketplace. Initial market: Indore, Madhya Pradesh, India.
+
+LabScout is an **intermediary**: patients discover laboratories, compare standardized test prices, and request bookings. Tests are performed and reports issued by the laboratories.
+
+## Status
+
+Milestone **M0 (foundation)** and the identity half of **M1 (schema + RLS)** are implemented. The database migrations and pgTAP suite are written but have **not been executed** on the current development machine because Docker is not installed — see [Verification status](#verification-status).
+
+| Area | State |
+|---|---|
+| Documentation set | Complete (PRD, architecture, schema, security, ADRs, roadmap) |
+| Frontend foundation | Implemented — Vite 7, React 19, Router 7, Tailwind 4 tokens, UI primitives |
+| Identity schema + RLS | Implemented in migrations, **pgTAP unexecuted** |
+| Auth UI (login, signup, reset) | Not started — milestone M2 |
+| Laboratory, catalog, booking, admin | Not started — milestones M3–M7 |
+| Payments, reports, multi-city | Out of MVP scope |
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/PRD.md`](docs/PRD.md) | Problem, personas, journeys, scoped requirements (FR-*), NFRs, missing business decisions, risks |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System context, layers, data flows, API strategy, folder structure, ADR index |
+| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | ER diagram, DDL, enums, indexes, RLS matrix, booking state machine, RPC contracts, retention |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Authn/authz design, STRIDE threat model, upload security, rate limits, DPDP posture, security test plan |
+| [`docs/ADR.md`](docs/ADR.md) | 12 architecture decision records with rejected alternatives |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones M0–M9 with gates, effort, risks, definition of done |
+
+## Stack
+
+- **Frontend:** React 19, Vite 7, TypeScript (strict), React Router 7 (library mode), Tailwind CSS 4, TanStack Query, Zod, Lucide.
+- **Backend:** Supabase — Postgres 15+, RLS, GoTrue auth, Storage, Realtime, Edge Functions, pg_cron.
+- **Quality:** Vitest + React Testing Library, Playwright, pgTAP, ESLint (type-aware), Prettier, GitHub Actions.
+
+Documented deviations from the suggested stack: no Axios (ADR-007), no custom Node API (ADR-001).
+
+## Prerequisites
+
+| Tool | Version | Needed for |
+|---|---|---|
+| Node.js | ≥ 20.19 (`.nvmrc` pins 22) | app, tests, build |
+| npm | ≥ 10 | dependencies |
+| Docker Desktop | current | local Supabase stack (`npm run db:*`) |
+| Supabase CLI | 2.122.1 (dev dependency) | migrations, types, pgTAP |
+
+## Getting started
+
+```bash
+npm install
+cp .env.example .env.local          # then paste the local anon key from `supabase status`
+npm run dev                         # http://localhost:5173
+```
+
+Database (requires Docker to be running):
+
+```bash
+npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
+npm run db:reset                    # applies migrations 0001–0002 + seed
+npm run db:test                     # pgTAP: RLS and privilege boundaries
+npm run db:types                    # regenerate src/shared/types/database.ts
+```
+
+Local URLs:
+
+| Service | URL |
+|---|---|
+| App | http://localhost:5173 |
+| API | http://127.0.0.1:54321 |
+| Studio | http://127.0.0.1:54323 |
+| Mail catcher (confirmation emails) | http://127.0.0.1:54324 |
+
+`.env.local` ships with the well-known Supabase CLI demo anon key so the app boots before the stack is started. That key is **public** and only works against a local stack.
+
+## Quality gates
+
+```bash
+npm run format:check     # Prettier
+npm run lint             # ESLint, zero warnings tolerated
+npm run typecheck        # app + node/config projects
+npm run test             # Vitest (40 tests)
+npm run build            # typecheck + production bundle
+npm run verify           # lint + test + build
+npm run e2e              # Playwright (requires `npx playwright install chromium`)
+```
+
+CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
+
+## Verification status
+
+| Check | Result |
+|---|---|
+| Prettier | Pass |
+| ESLint (type-aware, `--max-warnings=0`) | Pass |
+| TypeScript (app + config projects) | Pass |
+| Vitest | 40/40 passing across 6 files |
+| Production build | Pass — 212 KB gzip initial (react 100.2, supabase 59.2, data 30.6, app 16.5, CSS 6.1) |
+| Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
+| Playwright E2E | **Not run** — browsers not installed on this machine |
+| pgTAP / RLS suite | **Not run** — Docker not installed |
+
+Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M3:
+
+```bash
+npx playwright install chromium && npm run e2e
+# install Docker Desktop, then:
+npm run db:start && npm run db:test
+```
+
+## Repository layout
+
+```
+src/
+  app/          router, providers, guards (M2), layouts, error boundaries
+  features/     auth, home, design-system (dev-only), + domain features as they land
+  components/ui design system primitives
+  lib/          supabase client, env validation, errors, formatting, query client
+  shared/       generated database types, constants, schemas
+supabase/
+  migrations/   forward-only SQL migrations
+  tests/        pgTAP suites
+e2e/            Playwright specs
+docs/           architecture and product documentation
+```
+
+## Security posture (implemented so far)
+
+- No privileged key ships to the browser; only `VITE_SUPABASE_URL` and the anon key.
+- `profiles` and `user_roles` have RLS enabled with explicit per-role policies.
+- `user_roles` has **no** INSERT/UPDATE/DELETE grants for API roles — role escalation is impossible from the client.
+- Email is not a client-writable column (column-level grants).
+- Profile creation happens in a `SECURITY DEFINER` trigger with `search_path = ''`, not in client code.
+- Admin role can only be granted by a superuser/admin, never through signup metadata.
+
+## Contributing
+
+Every schema change is a migration plus a pgTAP test. Every architectural change is an ADR. See `docs/ROADMAP.md` for the definition of done — a feature is not complete because it compiles.

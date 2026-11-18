@@ -1,0 +1,7 @@
+-- Local development seed.
+--
+-- Intentionally empty for milestone M1: identity fixtures are created by the
+-- pgTAP suite, which rolls back. Domain seed data (verified laboratories,
+-- canonical tests, prices) lands in M3/M4 alongside the tables it references.
+--
+-- Never point this file at a production database.

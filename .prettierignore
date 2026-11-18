@@ -1,0 +1,9 @@
+# Documentation and SQL are authored by hand; Prettier has no parser for SQL.
+docs/
+README.md
+supabase/
+package-lock.json
+coverage/
+dist/
+playwright-report/
+test-results/
