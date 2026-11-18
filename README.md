@@ -25,7 +25,7 @@ Milestone **M0 (foundation)** and the identity half of **M1 (schema + RLS)** are
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System context, layers, data flows, API strategy, folder structure, ADR index |
 | [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | ER diagram, DDL, enums, indexes, RLS matrix, booking state machine, RPC contracts, retention |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Authn/authz design, STRIDE threat model, upload security, rate limits, DPDP posture, security test plan |
-| [`docs/ADR.md`](docs/ADR.md) | 12 architecture decision records with rejected alternatives |
+| [`docs/ADR.md`](docs/ADR.md) | Architecture decision records with rejected alternatives |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones M0–M9 with gates, effort, risks, definition of done |
 
 ## Stack

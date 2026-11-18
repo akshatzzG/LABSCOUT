@@ -182,3 +182,13 @@ Records are immutable once accepted; superseding decisions get a new number.
 **Decision.** A single schema per payload in `src/features/*/schemas`, used by React Hook Form and by the API function that builds the RPC body. Postgres constraints remain the final authority.
 
 **Consequences.** Types are inferred from Zod, not hand-written. When the DB is stricter (e.g. regex), the schema must mirror it, and a test asserts parity for critical fields.
+
+## ADR-013 — Initial JS budget is 250 KB gzip, not 200 KB
+
+**Status:** Accepted
+
+**Context.** The roadmap set a 200 KB gzip initial-JS budget while React 19, React Router 7, Supabase JS and Zod were still unmeasured. The first production build of the M1 shell measured 212 KB gzip, of which 100 KB is React + React DOM and 59 KB is the Supabase client. Both are irreducible for an authenticated SPA that talks to Postgres directly.
+
+**Decision.** Raise the budget to 250 KB gzip initial. Vendor chunks are split (`react`, `supabase`, `data`) so an application change does not invalidate them, but the budget covers the sum, because a patient pays for all of it on first load.
+
+**Consequences.** Any further increase needs a new ADR. The safety valve is route-level code splitting, not dropping auth or validation. If the budget is ever hit, the first candidates are moving Zod schemas behind the routes that need them and lazy-loading Supabase in signed-out flows.
