@@ -17,7 +17,10 @@ export const supabase = createClient<Database>(env.VITE_SUPABASE_URL, env.VITE_S
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: true,
+    // Email links are exchanged explicitly by /auth/callback and
+    // /reset-password so the recovery flow can be told apart from a normal
+    // signed-in visit.
+    detectSessionInUrl: false,
     flowType: 'pkce',
     storageKey: 'labscout.auth',
   },

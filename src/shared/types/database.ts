@@ -88,6 +88,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: Json;
       };
+      delete_my_account: {
+        Args: Record<string, never>;
+        Returns: undefined;
+      };
     };
     Enums: {
       app_role: 'patient' | 'lab_owner' | 'lab_staff' | 'admin';

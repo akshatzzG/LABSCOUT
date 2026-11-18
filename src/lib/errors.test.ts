@@ -61,3 +61,44 @@ describe('isRetryable', () => {
     expect(isRetryable(new AppError('RATE_LIMITED'))).toBe(false);
   });
 });
+
+describe('GoTrue error translation', () => {
+  it('maps credential failures without echoing the provider message', () => {
+    const error = toAppError({ message: 'Invalid login credentials', status: 400 });
+
+    expect(error.code).toBe('INVALID_CREDENTIALS');
+    expect(error.message).toBe('Email or password is incorrect.');
+  });
+
+  it('distinguishes an unconfirmed address from a wrong password', () => {
+    expect(toAppError({ message: 'Email not confirmed', status: 400 }).code).toBe(
+      'EMAIL_UNVERIFIED',
+    );
+    expect(toAppError({ code: 'email_not_confirmed', message: '' }).code).toBe('EMAIL_UNVERIFIED');
+  });
+
+  it('maps expired links to a recoverable message', () => {
+    expect(toAppError({ code: 'otp_expired', message: 'Token has expired' }).code).toBe(
+      'LINK_EXPIRED',
+    );
+    expect(toAppError({ message: 'Email link is invalid or has expired' }).code).toBe(
+      'LINK_EXPIRED',
+    );
+  });
+
+  it('maps weak-password rejections to a field error', () => {
+    expect(toAppError({ message: 'Password should be at least 10 characters.' }).code).toBe(
+      'INVALID_INPUT',
+    );
+  });
+
+  it('maps signup-disabled instances to FORBIDDEN', () => {
+    expect(toAppError({ message: 'Signups not allowed for this instance' }).code).toBe('FORBIDDEN');
+  });
+
+  it('maps provider rate limits by code as well as status', () => {
+    expect(toAppError({ code: 'over_email_send_rate_limit', message: '' }).code).toBe(
+      'RATE_LIMITED',
+    );
+  });
+});

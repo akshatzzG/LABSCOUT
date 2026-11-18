@@ -3,6 +3,7 @@ import type { ComponentPropsWithRef } from 'react';
 
 import { cn } from '@/lib/cn';
 
+import { FieldLabel } from './FieldLabel';
 import { Input } from './Input';
 
 export type TextFieldProps = Omit<ComponentPropsWithRef<'input'>, 'id'> & {
@@ -40,14 +41,9 @@ export function TextField({
 
   return (
     <div className={cn('flex flex-col gap-1.5', containerClassName)}>
-      <label htmlFor={fieldId} className="text-sm font-medium text-ink-800">
+      <FieldLabel htmlFor={fieldId} required={required}>
         {label}
-        {required ? (
-          <span className="ml-0.5 text-danger-600" aria-hidden="true">
-            *
-          </span>
-        ) : null}
-      </label>
+      </FieldLabel>
 
       <Input
         id={fieldId}

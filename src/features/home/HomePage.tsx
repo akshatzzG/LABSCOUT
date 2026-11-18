@@ -162,8 +162,8 @@ export function HomePage() {
           </ul>
 
           <p className="text-xs leading-relaxed text-ink-500 lg:col-span-2">
-            Laboratory onboarding opens in the next milestone. Until then this site does not accept
-            laboratory registrations or patient bookings.
+            Laboratory onboarding is not open yet. Accounts can be created, but the site does not
+            accept laboratory registrations or patient bookings until verification is available.
           </p>
         </div>
       </section>

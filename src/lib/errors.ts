@@ -11,6 +11,8 @@
 export type AppErrorCode =
   | 'AUTH_REQUIRED'
   | 'EMAIL_UNVERIFIED'
+  | 'INVALID_CREDENTIALS'
+  | 'LINK_EXPIRED'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'INVALID_INPUT'
@@ -21,6 +23,8 @@ export type AppErrorCode =
 const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
   AUTH_REQUIRED: 'Please sign in to continue.',
   EMAIL_UNVERIFIED: 'Please verify your email address to continue.',
+  INVALID_CREDENTIALS: 'Email or password is incorrect.',
+  LINK_EXPIRED: 'This link is invalid or has expired. Request a new one.',
   FORBIDDEN: 'You do not have permission to do that.',
   NOT_FOUND: 'We could not find what you were looking for.',
   INVALID_INPUT: 'Please check the highlighted fields and try again.',
@@ -61,6 +65,24 @@ const POSTGRES_CODE_MAP: Record<string, AppErrorCode> = {
 
 const ERROR_TOKENS = Object.keys(DEFAULT_MESSAGES) as AppErrorCode[];
 
+/**
+ * GoTrue speaks prose, not codes. These patterns are the seam between its
+ * messages and our error vocabulary; the exact strings come from the GoTrue
+ * localisation file and are covered by tests.
+ */
+const AUTH_MESSAGE_PATTERNS: Array<[RegExp, AppErrorCode]> = [
+  [/invalid login credentials/i, 'INVALID_CREDENTIALS'],
+  [/invalid credentials/i, 'INVALID_CREDENTIALS'],
+  [/email not confirmed/i, 'EMAIL_UNVERIFIED'],
+  [/email address not confirmed/i, 'EMAIL_UNVERIFIED'],
+  [/user already registered/i, 'CONFLICT'],
+  [/password should be at least|password is too short|weak password/i, 'INVALID_INPUT'],
+  [/password should contain|password must contain/i, 'INVALID_INPUT'],
+  [/email rate limit|over_email_send_rate_limit|too many requests|rate limit/i, 'RATE_LIMITED'],
+  [/token has expired|invalid or has expired|link is invalid|otp_expired/i, 'LINK_EXPIRED'],
+  [/signups not allowed|signup is disabled/i, 'FORBIDDEN'],
+];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -85,12 +107,27 @@ export function toAppError(error: unknown): AppError {
   const token = ERROR_TOKENS.find((candidate) => rawMessage.startsWith(candidate));
   if (token) return new AppError(token, undefined, error);
 
-  // 2. Postgres / PostgREST error codes
+  // 2. GoTrue prose
+  for (const [pattern, mapped] of AUTH_MESSAGE_PATTERNS) {
+    if (pattern.test(rawMessage)) return new AppError(mapped, undefined, error);
+  }
+
+  // 3. Postgres / PostgREST error codes
   if (code && POSTGRES_CODE_MAP[code]) {
     return new AppError(POSTGRES_CODE_MAP[code], undefined, error);
   }
 
-  // 3. HTTP status from GoTrue or the network layer
+  // GoTrue reports auth failures as string codes rather than SQLSTATEs.
+  if (code === 'invalid_credentials') return new AppError('INVALID_CREDENTIALS', undefined, error);
+  if (code === 'email_not_confirmed') return new AppError('EMAIL_UNVERIFIED', undefined, error);
+  if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit') {
+    return new AppError('RATE_LIMITED', undefined, error);
+  }
+  if (code === 'otp_expired' || code === 'flow_state_expired') {
+    return new AppError('LINK_EXPIRED', undefined, error);
+  }
+
+  // 4. HTTP status from GoTrue or the network layer
   if (status === 401) return new AppError('AUTH_REQUIRED', undefined, error);
   if (status === 403) return new AppError('FORBIDDEN', undefined, error);
   if (status === 404) return new AppError('NOT_FOUND', undefined, error);

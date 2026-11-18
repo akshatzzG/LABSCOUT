@@ -6,6 +6,7 @@ export type { ButtonSize, ButtonVariant } from './button-styles';
 export { EmptyState } from './EmptyState';
 export { ErrorState } from './ErrorState';
 export { Input } from './Input';
+export { PasswordField } from './PasswordField';
 export { Skeleton, SkeletonText } from './Skeleton';
 export { TextField } from './TextField';
 export { ToastProvider } from './ToastProvider';

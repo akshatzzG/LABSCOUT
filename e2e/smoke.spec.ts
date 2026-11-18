@@ -36,4 +36,27 @@ test.describe('public shell', () => {
 
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   });
+
+  test('renders the sign-in form', async ({ page }) => {
+    await page.goto('/signin');
+
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByLabel('Email')).toBeVisible();
+    await expect(page.getByLabel('Password')).toHaveAttribute('type', 'password');
+  });
+
+  test('guards the account page without a session', async ({ page }) => {
+    await page.goto('/account');
+
+    // The guard sends anonymous visitors to sign in and remembers the target.
+    await expect(page).toHaveURL(/\/signin\?next=%2Faccount$/);
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  });
+
+  test('publishes the privacy notice', async ({ page }) => {
+    await page.goto('/privacy');
+
+    await expect(page.getByRole('heading', { name: 'Privacy Notice' })).toBeVisible();
+    await expect(page.getByText(/Draft pending legal review/)).toBeVisible();
+  });
 });
