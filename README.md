@@ -6,14 +6,14 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestone **M0 (foundation)** and the identity half of **M1 (schema + RLS)** are implemented. The database migrations and pgTAP suite are written but have **not been executed** on the current development machine because Docker is not installed — see [Verification status](#verification-status).
+Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)** and **M2 (authentication & identity)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
 | Documentation set | Complete (PRD, architecture, schema, security, ADRs, roadmap) |
 | Frontend foundation | Implemented — Vite 7, React 19, Router 7, Tailwind 4 tokens, UI primitives |
 | Identity schema + RLS | Implemented in migrations, **pgTAP unexecuted** |
-| Auth UI (login, signup, reset) | Not started — milestone M2 |
+| Auth UI (signup, verification, login, reset, account, deletion) | Implemented — **end-to-end flow unexecuted** |
 | Laboratory, catalog, booking, admin | Not started — milestones M3–M7 |
 | Payments, reports, multi-city | Out of MVP scope |
 
@@ -57,8 +57,8 @@ Database (requires Docker to be running):
 
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
-npm run db:reset                    # applies migrations 0001–0002 + seed
-npm run db:test                     # pgTAP: RLS and privilege boundaries
+npm run db:reset                    # applies every migration in supabase/migrations
+npm run db:test                     # pgTAP: identity, account lifecycle, storage policies
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -79,10 +79,11 @@ Local URLs:
 npm run format:check     # Prettier
 npm run lint             # ESLint, zero warnings tolerated
 npm run typecheck        # app + node/config projects
-npm run test             # Vitest (40 tests)
+npm run test             # Vitest (110 tests)
 npm run build            # typecheck + production bundle
 npm run verify           # lint + test + build
 npm run e2e              # Playwright (requires `npx playwright install chromium`)
+E2E_SUPABASE=1 npm run e2e   # adds the full auth flow; needs `npm run db:start`
 ```
 
 CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
@@ -94,8 +95,8 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 40/40 passing across 6 files |
-| Production build | Pass — 212 KB gzip initial (react 100.2, supabase 59.2, data 30.6, app 16.5, CSS 6.1) |
+| Vitest | 110/110 passing across 16 files |
+| Production build | Pass — 227 KB gzip initial (react 100.7, supabase 59.2, data 33.7, app 26.5, CSS 6.6) |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
@@ -105,7 +106,8 @@ Both outstanding checks are blocked by local tooling, not by known defects. Run 
 ```bash
 npx playwright install chromium && npm run e2e
 # install Docker Desktop, then:
-npm run db:start && npm run db:test
+npm run db:start && npm run db:reset && npm run db:test
+E2E_SUPABASE=1 npm run e2e
 ```
 
 ## Repository layout
@@ -132,6 +134,10 @@ docs/           architecture and product documentation
 - Email is not a client-writable column (column-level grants).
 - Profile creation happens in a `SECURITY DEFINER` trigger with `search_path = ''`, not in client code.
 - Admin role can only be granted by a superuser/admin, never through signup metadata.
+- Account deletion is a single `SECURITY DEFINER` RPC that anonymises the profile, releases the email address, revokes every session and bans the auth user — no service-role key enters the request path (ADR-014).
+- Email links use PKCE with `detectSessionInUrl` disabled, so only `/auth/callback` and `/reset-password` exchange them.
+- Avatars live in a private bucket with per-user folder policies; reads use short-lived signed URLs.
+- Role checks in the router are navigation affordances only — every read and write is authorised again in Postgres.
 
 ## Contributing
 

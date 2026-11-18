@@ -45,14 +45,16 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M1 — Database schema, RLS, pgTAP
 
-**Build**
-- Migrations `0001`–`0004` (types, identity, laboratories, catalog) exactly per `DATABASE_SCHEMA.md`.
-- `private` helper functions; grants/revokes; `security_invoker` views.
-- Seed data: 3 labs (verified/pending/suspended), 8 categories, 40 canonical tests, prices, 2 patients, 1 owner, 1 staff, 1 admin.
-- pgTAP suites: `rls_identity`, `rls_laboratories`, `rls_catalog`, `storage_policies`.
-- Type generation script: `supabase gen types typescript --local > src/shared/types/database.ts`.
+**Delivered (identity slice)**
+- `20261118090000_init`: extensions (`pgcrypto`, `citext`, `pg_trgm`), `private` schema, every enum, `set_updated_at`, public `health_check()`.
+- `20261118090100_identity`: `profiles` (1:1 with `auth.users`), `user_roles`, definer helpers, signup and email-sync triggers, RLS policies, explicit grants.
+- pgTAP `identity_rls.test.sql`: 17 assertions covering allow **and** deny.
+- Type generation script: `supabase gen types typescript --local > src/shared/types/database.ts`; until it can run, `src/shared/types/database.ts` is a hand-written mirror.
+- Deferred to the milestones that own them: laboratory and catalog tables (M3/M4) and their seed data.
 
 **Gate:** `supabase test db` green (allow + deny assertions per table/role); anonymous user cannot see non-verified labs through any view; types compile.
+
+**Status:** migrations written and reviewed; **the gate has not been executed** because Docker is not installed on the development machine. See the root README for the exact commands.
 
 **Risks:** RLS recursion; definer-view mistakes; enum migration friction. Mitigated by helpers and a checklist review of every policy.
 
@@ -60,16 +62,23 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M2 — Authentication & identity
 
-**Build**
-- Signup (patient / lab owner), email verification, login, logout, password reset, session refresh.
-- `AuthProvider` + `useAuth`; `RequireAuth`, `RequireRole`, `RequireMfa` guards; return-to-intent after login.
-- Profile page (name, phone, city, avatar), consent capture with version.
-- Account deletion flow (anonymisation RPC + Edge Function).
-- Auth UI states: loading, unverified banner, expired session, rate-limited.
+**Built**
+- Signup (patient / lab owner) with consent capture, email verification, login, logout, password reset, session refresh (provider-side).
+- `AuthProvider` + `useAuth`; `RequireAuth`, `RequireRole`; return-to-intent with an open-redirect guard.
+- Profile page (name, phone, city, avatar), read-only email and consent evidence, role badges.
+- Account erasure through `delete_my_account()` (ADR-014). No Edge Function: SQL performs the whole erasure atomically.
+- Auth UI states: loading skeletons, unverified banner with resend cooldown, expired/invalid link, rate-limited, provider error messages mapped to safe copy.
+- Private `avatars` bucket with per-user folder policies.
+
+**Deferred**
+- `RequireMfa` and TOTP enrolment move to M7: a guard without an enrolment flow is a dead end, and admin routes do not exist yet. Admin RPCs will assert `aal2` in Postgres when they land.
+- DB-level rate limiting (M8); the provider's own limits apply for now.
 
 **Gate:** Playwright: register → verify (via local mailbox) → login → update profile → delete account. pgTAP: unverified user cannot create a booking (forward-looking test). No auth token in any log.
 
-**Risks:** Email deliverability in local dev (use Inbucket); redirect URL allowlist misconfiguration.
+**Status:** 37 unit assertions cover forms, guards, deletion confirmation and error mapping. The Playwright flow exists in `e2e/auth.spec.ts` but **has not been executed** (Docker and Playwright browsers are absent).
+
+**Risks:** Email deliverability in local dev (Inbucket on port 54324); redirect URL allowlist misconfiguration.
 
 ---
 

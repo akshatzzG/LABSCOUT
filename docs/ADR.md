@@ -192,3 +192,21 @@ Records are immutable once accepted; superseding decisions get a new number.
 **Decision.** Raise the budget to 250 KB gzip initial. Vendor chunks are split (`react`, `supabase`, `data`) so an application change does not invalidate them, but the budget covers the sum, because a patient pays for all of it on first load.
 
 **Consequences.** Any further increase needs a new ADR. The safety valve is route-level code splitting, not dropping auth or validation. If the budget is ever hit, the first candidates are moving Zod schemas behind the routes that need them and lazy-loading Supabase in signed-out flows.
+
+## ADR-014 — Account erasure is a SECURITY DEFINER RPC, not an Edge Function
+
+**Status:** Accepted
+
+**Context.** Deleting an account has to do four things atomically: anonymise `public.profiles`, free the email address, revoke every session, and keep the profile row so existing (and future) bookings remain attributable to an anonymised party. `profiles.id` references `auth.users(id)` with `ON DELETE RESTRICT` precisely to stop a hard delete from orphaning that history.
+
+The obvious implementation is an Edge Function holding the service-role key and calling GoTrue's admin `deleteUser`. That introduces a privileged secret into a request path for an operation Postgres can perform itself, and `deleteUser` still cannot cascade through the restricted FK without deleting booking history.
+
+**Decision.** `public.delete_my_account()` is a `SECURITY DEFINER` function owned by the migration role. It anonymises the profile, rewrites `auth.users.email` and the email identity to a per-user tombstone (`deleted+<uuid>@deleted.invalid`), sets `banned_until = 'infinity'`, clears pending email-change state, deletes `auth.sessions` (refresh tokens cascade) and `auth.mfa_factors`, then returns.
+
+**Consequences.**
+- No service-role key exists in the web request path, and there is one fewer moving part to deploy.
+- The function writes to GoTrue-owned tables. A GoTrue upgrade that renames a column breaks erasure, and the pgTAP suite is what catches it — the account-lifecycle suite asserts every row it touches.
+- Freeing `auth.users.email` means the address can be registered again; the new account is a new id. That is deliberate: otherwise deleting your account would permanently reserve your email.
+- An access token issued before erasure stays valid for up to one hour (the JWT lifetime). Refresh is impossible because the session row is gone, and `banned_until` blocks sign-in. Shortening that window means shorter-lived access tokens, a platform-wide trade-off, not an erasure-specific one.
+- Erasure does not require the password again. A stolen session can therefore destroy the account. Re-authentication before destructive actions is deferred to M8 and recorded in SECURITY.md as an accepted risk.
+- `audit_logs` does not exist yet; the deletion is observable only through `profiles.deleted_at`. When the audit table lands (M6), this RPC must write to it in the same transaction.

@@ -22,16 +22,18 @@ Delegated to Supabase GoTrue, configured deliberately:
 
 | Control | Setting |
 |---|---|
-| Email + password | Enabled, min length 10, zxcvbn strength check on the client |
+| Email + password | Enabled; 10 characters minimum enforced in `supabase/config.toml` and mirrored by the client schema. A short common-password blocklist exists; a real zxcvbn pass is M8 work and is not claimed |
 | Email confirmation | **Required** before booking, complaint, or review (`mailer_autoconfirm = false`) |
 | Password reset | Email link, single-use, 1h expiry |
 | Session | JWT access token 1h, refresh token rotation enabled, reuse detection on |
-| MFA | TOTP available to all; **mandatory for `admin`** (enforced by an `aal2` check in the admin guard *and* in admin RPCs) |
+| MFA | TOTP available from the auth provider, but the enrolment UI and `RequireMfa` guard are deferred to M7. Admin RPCs must assert `aal2` in Postgres when they land |
 | Social login | Disabled for MVP (fewer account-takeover paths) |
 | Leaked password protection | Enabled (HaveIBeenPwned check) |
 | Signup enumeration | Generic "check your email" response regardless of whether the address exists |
 
 Client storage: `supabase-js` persists the session in `localStorage`. This is XSS-sensitive, so the XSS controls in §7 are load-bearing, not optional. We do not roll our own cookie session.
+
+Email links use PKCE with `detectSessionInUrl` **disabled**. `/auth/callback` exchanges confirmation codes and `/reset-password` exchanges recovery codes; nothing else does. That separation is what lets the reset form reject a merely signed-in visitor instead of letting any session set a new password.
 
 Admin MFA enforcement in RPCs:
 
@@ -185,11 +187,11 @@ Not logged: patient phone numbers, addresses, free-text complaint bodies (ids on
 
 | Requirement | Implementation |
 |---|---|
-| Notice & consent | Consent checkbox at signup with link to Privacy Policy; consent version stored (`profiles.consent_version`, `consent_at`) — add in migration 0002 |
+| Notice & consent | Consent checkbox at signup with a link to the Privacy Notice; version stored in `profiles.consent_version` with `consent_at` (migration `20261118090100_identity`) |
 | Purpose limitation | Contact data used only for booking coordination; no marketing without separate opt-in |
 | Data minimisation | No symptoms, no reports, no ID documents for patients |
-| Accuracy | Users can correct profile data; labs can correct listings |
-| Erasure | `delete_my_account()` anonymises profile, retains booking records as required for legal/financial traceability (documented in Privacy Policy) |
+| Accuracy | Users can correct their profile from `/account`; labs can correct listings |
+| Erasure | `delete_my_account()` anonymises the profile, releases the email address, revokes every session and bans the auth user; booking records are retained without personal details (ADR-014) |
 | Grievance officer | Named contact published in Privacy Policy and footer |
 | Breach notification | Incident runbook → notify Data Protection Board and affected users per rules |
 | Children | 18+ only; DOB not collected in MVP, terms state eligibility |
@@ -228,3 +230,6 @@ Not logged: patient phone numbers, addresses, free-text complaint bodies (ids on
 | `localStorage` session storage | Standard for Supabase SPA; strict CSP mitigates | If CSP cannot be tightened |
 | No automated PII discovery in logs | Manual review + Sentry scrubbing | Before public launch |
 | SPA SEO limits | Documented in ADR-006 | Before marketing spend |
+| Account deletion does not re-prompt for the password | A stolen session can destroy an account; it cannot recover or transfer one. Re-authentication is M8 work, recorded in ADR-014 | M8 hardening |
+| Admin MFA guard not wired yet | No admin routes exist; TOTP enrolment UI is needed before it can be enforced in the UI. Admin RPCs will assert `aal2` in Postgres when they land (M3/M7) | M7 |
+| A pre-erasure access token remains valid for up to 1h | JWT lifetime is platform-wide; refresh tokens are revoked immediately | Platform decision |

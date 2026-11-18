@@ -689,13 +689,15 @@ Terminal states are immutable: the matrix has no outgoing edges, and a trigger r
 | `invite_lab_member(lab_id uuid, email citext, role lab_member_role)` | definer | Owner-only; attaches existing user or creates pending invite |
 | `transfer_lab_ownership(lab_id uuid, new_owner uuid)` | definer | Atomic owner swap |
 | `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe |
-| `delete_my_account()` | definer | Anonymise profile, retain bookings |
+| `delete_my_account()` | definer | Anonymise profile, ban the auth user, revoke every session, retain bookings |
 | `search_test_offers(...)` | invoker | Filtered, paginated price comparison |
 | `search_laboratories(...)` | invoker | Filtered, paginated lab directory |
 | `lab_dashboard_stats(lab_id uuid)` | definer | Aggregates for owner console |
 | `admin_platform_metrics()` | definer | Admin dashboard |
 
 All definer functions start with `set search_path = ''` and use fully qualified names. Every one begins with explicit authorization; `security definer` bypasses RLS, so the function *is* the policy.
+
+Every RPC that creates patient-visible records must call `private.require_verified_email()` first; it raises `AUTH_REQUIRED` when there is no session and `EMAIL_UNVERIFIED` when GoTrue has not confirmed the address. It is not executable by clients, only by the wrappers.
 
 ### `create_booking` validation order
 
@@ -852,12 +854,14 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 |---|---|
 | `20261118090000_init` | Extensions, `private` schema, enums, `set_updated_at`, `health_check()` |
 | `20261118090100_identity` | `profiles`, `user_roles`, helpers, auth triggers, RLS |
-| `0003_laboratories` | Labs, members, addresses, hours, verification, documents, RLS, storage bucket policies |
-| `0004_catalog` | Categories, tests, lab tests, packages, package tests, views, RLS |
-| `0005_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
-| `0006_engagement` | Reviews, notifications, outbox, complaints, audit, jobs |
-| `0007_search` | Search RPCs, indexes, `app_settings` seed |
-| `0008_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
+| `20261118090200_account_lifecycle` | `require_verified_email()`, `delete_my_account()` |
+| `20261118090300_avatars_storage` | Private `avatars` bucket, per-user storage policies |
+| `0005_laboratories` | Labs, members, addresses, hours, verification, documents, RLS, storage bucket policies |
+| `0006_catalog` | Categories, tests, lab tests, packages, package tests, views, RLS |
+| `0007_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
+| `0008_engagement` | Reviews, notifications, outbox, complaints, audit, jobs |
+| `0009_search` | Search RPCs, indexes, `app_settings` seed |
+| `0010_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.
 
