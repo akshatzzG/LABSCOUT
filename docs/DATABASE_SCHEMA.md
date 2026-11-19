@@ -285,7 +285,7 @@ create table public.laboratory_documents (
   verification_id uuid not null references public.laboratory_verifications(id) on delete cascade,
   laboratory_id   uuid not null references public.laboratories(id) on delete cascade,
   doc_type        public.document_type not null,
-  storage_path    text not null unique,
+  storage_path    text not null,
   file_name       text not null,
   mime_type       text not null check (mime_type in ('application/pdf','image/jpeg','image/png')),
   size_bytes      bigint not null check (size_bytes between 1 and 5242880),
@@ -293,9 +293,12 @@ create table public.laboratory_documents (
   created_at      timestamptz not null default now()
 );
 create index laboratory_documents_verification_idx on public.laboratory_documents (verification_id);
+create index laboratory_documents_storage_path_idx on public.laboratory_documents (storage_path);
 ```
 
-`storage_path` follows `{laboratory_id}/{verification_id}/{uuid}.{ext}` — the prefix is the tenancy boundary enforced in storage policies.
+`storage_path` follows `{laboratory_id}/draft/{uuid}.{ext}` — the first segment is the tenancy boundary enforced in the storage policy. `storage_path` is indexed but not unique: a resubmission may reuse an object that was already uploaded, and the same path may therefore be referenced by more than one verification version.
+
+The client uploads bytes first, then calls `submit_laboratory_for_verification(lab_id, documents)`. The RPC ignores the client's declared MIME type and size: it re-reads `storage.objects.metadata`, requires the path to sit under the laboratory, and only then inserts the document rows in the same transaction that creates the version. A submission is validated twice (a read-only pass over every document, then a write pass), so a partial submission leaves no rows behind. There is no storage UPDATE policy and DELETE is refused once any `laboratory_documents` row references the object — evidence is append-only by construction.
 
 ### 4.7 `test_categories` and `diagnostic_tests`
 
@@ -612,7 +615,7 @@ create index audit_entity_idx on public.audit_logs (entity_type, entity_id, crea
 create index audit_actor_idx  on public.audit_logs (actor_id, created_at desc);
 ```
 
-Written by triggers on: `user_roles`, `laboratories.status`, `laboratory_verifications`, `bookings` (status/price), `laboratory_tests` (price changes), `complaints.status`. `before/after` contain changed fields only, with no patient contact data.
+Written by `SECURITY DEFINER` RPCs through `private.write_audit(...)`: laboratory creation, submission, every verification decision, and suspend / reinstate / archive. Booking, price, complaint and role-change audit rows arrive with the milestones that own those writes. `before/after` contain changed fields only, with no patient contact data. No client role has `INSERT`; admins have `SELECT` only.
 
 ### 4.17 Supporting tables
 
@@ -684,10 +687,15 @@ Terminal states are immutable: the matrix has no outgoing edges, and a trigger r
 | `create_booking(payload jsonb)` | definer | Validate + price + insert booking/items/history/notifications atomically |
 | `transition_booking(booking_id uuid, next booking_status, reason text)` | definer | State machine + authorization + history |
 | `bulk_upsert_lab_tests(lab_id uuid, items jsonb)` | definer | All-or-nothing price book update |
-| `submit_laboratory_for_verification(lab_id uuid)` | definer | Completeness checks → `pending_verification` |
-| `review_laboratory_verification(verification_id uuid, decision verification_status, note text)` | definer | Admin decision + lab status sync |
-| `invite_lab_member(lab_id uuid, email citext, role lab_member_role)` | definer | Owner-only; attaches existing user or creates pending invite |
-| `transfer_lab_ownership(lab_id uuid, new_owner uuid)` | definer | Atomic owner swap |
+| `create_laboratory(payload jsonb)` | definer | Draft laboratory + owner membership + slug + audit row |
+| `save_laboratory_address(lab_id uuid, payload jsonb)` | definer | Manager-only primary address upsert |
+| `save_lab_operating_hours(lab_id uuid, hours jsonb)` | definer | Manager-only weekly schedule replacement |
+| `laboratory_verification_gaps(lab_id uuid)` | definer | Member/admin read of the missing structural items |
+| `submit_laboratory_for_verification(lab_id uuid, documents jsonb)` | definer | Validate storage metadata + completeness → new version, `pending_verification` |
+| `review_laboratory_verification(verification_id uuid, decision verification_status, note text)` | definer | Admin decision (note ≥ 20 chars) + lab status sync + audit |
+| `admin_set_laboratory_status(lab_id uuid, status laboratory_status, note text)` | definer | Suspend / reinstate / archive with a reason and audit row |
+| `invite_lab_member(lab_id uuid, email citext, role lab_member_role)` | definer | Owner-only; deferred to M7 |
+| `transfer_lab_ownership(lab_id uuid, new_owner uuid)` | definer | Atomic owner swap; deferred to M7 |
 | `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe |
 | `delete_my_account()` | definer | Anonymise profile, ban the auth user, revoke every session, retain bookings |
 | `search_test_offers(...)` | invoker | Filtered, paginated price comparison |
@@ -758,11 +766,11 @@ Search RPC sorts: `relevance` (ts_rank), `price_asc`, `price_desc`, `distance` (
 |---|---|---|---|---|
 | profiles | – | S/U own (name, phone, avatar, city) | S/U own | S all |
 | user_roles | – | S own | S own | S/I/D all |
-| laboratories | S verified only | S verified | S own labs; U own (non-status cols) | S/U all |
+| laboratories | S verified only | S verified | S own labs; U profile columns only (status is RPC-only) | S/U all |
 | laboratory_members | – | S own rows | S same-lab | S/I/U/D all |
-| laboratory_addresses | S of verified labs | S of verified labs | S/U own | S/U all |
-| laboratory_verifications | – | – | S own lab | S/U all |
-| laboratory_documents | – | – | S/I own lab (own verification) | S all |
+| laboratory_addresses | S of verified labs | S of verified labs | S own; U via RPC | S of verified labs; U via RPC |
+| laboratory_verifications | – | – | S own lab | S all; writes via RPC |
+| laboratory_documents | – | – | S own lab | S all |
 | test_categories | S active | S active | S active | S/I/U all |
 | diagnostic_tests | S active | S active | S active | S/I/U all |
 | laboratory_tests | S available+verified | S available+verified | S/I/U/D own lab | S/I/U all |
@@ -775,8 +783,8 @@ Search RPC sorts: `relevance` (ts_rank), `price_asc`, `price_desc`, `distance` (
 | notifications | – | S/U own (read_at) | S/U own | S all |
 | notification_outbox | – | – | – | – (service role) |
 | complaints | – | S/I own | S about own lab | S/U all |
-| audit_logs | – | – | – | S only (no U/D ever) |
-| lab_operating_hours | S verified labs | S verified labs | S/I/U/D own | S/U all |
+| audit_logs | – | – | – | S only (written by definer RPCs; no client INSERT) |
+| lab_operating_hours | S verified labs | S verified labs | S own; writes via RPC | S of verified labs |
 | app_settings | S public keys | S public keys | S public keys | S/I/U all |
 
 Helper functions (schema `private`, not exposed by PostgREST):
@@ -856,12 +864,13 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 | `20261118090100_identity` | `profiles`, `user_roles`, helpers, auth triggers, RLS |
 | `20261118090200_account_lifecycle` | `require_verified_email()`, `delete_my_account()` |
 | `20261118090300_avatars_storage` | Private `avatars` bucket, per-user storage policies |
-| `0005_laboratories` | Labs, members, addresses, hours, verification, documents, RLS, storage bucket policies |
-| `0006_catalog` | Categories, tests, lab tests, packages, package tests, views, RLS |
-| `0007_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
-| `0008_engagement` | Reviews, notifications, outbox, complaints, audit, jobs |
-| `0009_search` | Search RPCs, indexes, `app_settings` seed |
-| `0010_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
+| `20261118090400_laboratories` | Laboratories, members, addresses, operating hours, verification versions, documents, `audit_logs`, onboarding/verification RPCs, RLS |
+| `20261118090500_lab_documents_storage` | Private `lab-documents` bucket, insert/select/delete policies, no update policy |
+| `20261118090600_catalog` | Categories, tests, lab tests, packages, package tests, views, RLS |
+| `20261118090700_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
+| `20261118090800_engagement` | Reviews, notifications, outbox, complaints, jobs |
+| `20261118090900_search` | Search RPCs, indexes, `app_settings` seed |
+| `20261118091000_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.
 

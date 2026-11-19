@@ -84,16 +84,27 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M3 — Laboratory onboarding & verification
 
-**Build**
-- Create lab (draft), profile form, primary address + geocode entry, operating hours, home-collection settings.
-- Document upload (private bucket, MIME/size validation) + verification submission RPC with completeness rules.
-- Owner dashboard shell with verification status timeline.
-- Admin verification queue: list, detail, signed-URL document viewer (download-only), approve/reject/changes-requested with mandatory notes, audit entries.
-- Lab suspension + archive.
+**Built**
+- `laboratories`, `laboratory_members`, `laboratory_addresses`, `lab_operating_hours`, `laboratory_verifications`, `laboratory_documents`, `audit_logs` with RLS for public, member and admin reads.
+- Status is RPC-only: `create_laboratory`, `submit_laboratory_for_verification`, `review_laboratory_verification`, `admin_set_laboratory_status`. Column grants exclude `status`, so a manager cannot forge verification.
+- Completeness gate in SQL: a primary address, at least one open day, Clinical Establishment registration, owner identity, and a GST certificate when a GSTIN is claimed. Gaps are returned per item, not as one opaque failure.
+- Versioned verification: each submission creates `vN`; a rejection or change request allows a resubmission as the next version, and earlier versions and their evidence stay on record.
+- Private `lab-documents` bucket (PDF/JPEG/PNG, 5 MB) scoped by the first path segment; the submission RPC re-reads stored object metadata rather than trusting the client, and referenced objects cannot be deleted.
+- Owner console: dashboard, profile, address & hours, verification checklist, per-document upload, decision history with verbatim reviewer notes.
+- Admin console: verification queue, evidence viewer via five-minute signed URLs, approve / reject / request changes with a mandatory 20-character note, and laboratory suspend / reinstate / archive with audit entries.
+- Public directory and profile pages that read only verified, non-archived laboratories; suspension removes the listing and its address/schedule immediately.
+
+**Deferred**
+- PostGIS geography column and distance sort: M5, with the discovery queries that need them.
+- Member invitations and staff management: M7. `laboratory_members` already models roles so the RPC can land later.
+- Admin `aal2` assertion: M7, alongside TOTP enrolment (same reason as M2).
+- Lab logo upload to the `avatars` pattern: M7; the profile accepts the field but no UI ships.
 
 **Gate:** Lab submits with a missing document → blocked with per-document errors. Admin rejects → owner sees reason and can resubmit as v2. Verified lab appears in public directory; suspended lab disappears and cannot receive bookings. All decisions appear in `audit_logs`.
 
-**Risks:** Document leakage via storage paths (policy tests), admin MFA gaps.
+**Status:** database, UI and 131 unit assertions (including new lab-schema, status-badge and RPC error-mapping coverage) are written. `supabase/tests/laboratory_onboarding.test.sql` (44 assertions) and `e2e/labs.spec.ts` exist but **have not been executed**: Docker and Playwright browsers are absent. The seed now creates local-only owner and admin accounts so the E2E gate is one command once the tooling exists.
+
+**Risks:** Document leakage through storage paths (covered by allow/deny policy tests); a reviewer approving evidence for the wrong legal entity (mitigated by showing legal name, registration number and GSTIN beside the files); public visibility regressions if a future read model bypasses RLS.
 
 ---
 

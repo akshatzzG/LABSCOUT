@@ -2,6 +2,7 @@ import { createBrowserRouter } from 'react-router';
 import type { RouteObject } from 'react-router';
 
 import { RequireAuth } from '@/app/guards/RequireAuth';
+import { RequireRole } from '@/app/guards/RequireRole';
 import { AuthCallbackPage } from '@/features/auth/pages/AuthCallbackPage';
 import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
@@ -52,6 +53,24 @@ const routes: RouteObject[] = [
 
       { path: 'privacy', element: <PrivacyPage /> },
 
+      // Public discovery. Only verified, non-archived laboratories are visible
+      // to an anonymous session, and that rule lives in RLS rather than here.
+      {
+        path: 'laboratories',
+        lazy: async () => {
+          const { LaboratoriesPage } = await import('@/features/labs/pages/LaboratoriesPage');
+          return { Component: LaboratoriesPage };
+        },
+      },
+      {
+        path: 'laboratories/:slug',
+        lazy: async () => {
+          const { LaboratoryProfilePage } =
+            await import('@/features/labs/pages/LaboratoryProfilePage');
+          return { Component: LaboratoryProfilePage };
+        },
+      },
+
       {
         element: <RequireAuth />,
         children: [
@@ -61,6 +80,91 @@ const routes: RouteObject[] = [
               const { AccountPage } = await import('@/features/auth/pages/AccountPage');
               return { Component: AccountPage };
             },
+          },
+          {
+            path: 'lab',
+            lazy: async () => {
+              const { LabDashboardPage } = await import('@/features/labs/pages/LabDashboardPage');
+              return { Component: LabDashboardPage };
+            },
+          },
+          {
+            path: 'lab/new',
+            lazy: async () => {
+              const { NewLaboratoryPage } = await import('@/features/labs/pages/NewLaboratoryPage');
+              return { Component: NewLaboratoryPage };
+            },
+          },
+          {
+            path: 'lab/:labId',
+            lazy: async () => {
+              const { LabConsoleLayout } = await import('@/app/layouts/LabConsoleLayout');
+              return { Component: LabConsoleLayout };
+            },
+            children: [
+              {
+                index: true,
+                lazy: async () => {
+                  const { LabOverviewPage } = await import('@/features/labs/pages/LabOverviewPage');
+                  return { Component: LabOverviewPage };
+                },
+              },
+              {
+                path: 'profile',
+                lazy: async () => {
+                  const { LabProfilePage } = await import('@/features/labs/pages/LabProfilePage');
+                  return { Component: LabProfilePage };
+                },
+              },
+              {
+                path: 'operations',
+                lazy: async () => {
+                  const { LabOperationsPage } =
+                    await import('@/features/labs/pages/LabOperationsPage');
+                  return { Component: LabOperationsPage };
+                },
+              },
+              {
+                path: 'verification',
+                lazy: async () => {
+                  const { LabVerificationPage } =
+                    await import('@/features/labs/pages/LabVerificationPage');
+                  return { Component: LabVerificationPage };
+                },
+              },
+            ],
+          },
+
+          // Admin: the guard only hides the UI. Every read and write is still
+          // decided by RLS and the SECURITY DEFINER RPCs.
+          {
+            element: <RequireRole roles={['admin']} />,
+            children: [
+              {
+                path: 'admin/verifications',
+                lazy: async () => {
+                  const { AdminVerificationsPage } =
+                    await import('@/features/labs/pages/admin/AdminVerificationsPage');
+                  return { Component: AdminVerificationsPage };
+                },
+              },
+              {
+                path: 'admin/verifications/:verificationId',
+                lazy: async () => {
+                  const { AdminVerificationDetailPage } =
+                    await import('@/features/labs/pages/admin/AdminVerificationDetailPage');
+                  return { Component: AdminVerificationDetailPage };
+                },
+              },
+              {
+                path: 'admin/labs',
+                lazy: async () => {
+                  const { AdminLaboratoriesPage } =
+                    await import('@/features/labs/pages/admin/AdminLaboratoriesPage');
+                  return { Component: AdminLaboratoriesPage };
+                },
+              },
+            ],
           },
         ],
       },

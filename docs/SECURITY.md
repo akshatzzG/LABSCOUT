@@ -63,13 +63,15 @@ Effective permission = relationship, never role alone. A user with the `lab_owne
 | Edit lab profile | – | – | ✓ | ✓ | ✓ |
 | Manage prices/packages | – | – | ✓ | ✓ | ✓ |
 | Manage staff | – | – | – | ✓ | ✓ |
-| Submit for verification | – | – | – | ✓ | ✓ |
+| Submit for verification | – | – | ✓ | ✓ | ✓ |
 | Approve verification | – | – | – | – | ✓ |
 | Suspend lab | – | – | – | – | ✓ |
 | Grant roles | – | – | – | – | ✓ |
 | Read audit log | – | – | – | – | ✓ |
 
 Enforcement points, in order: RLS policy → RPC authorization → database constraint. UI guards are cosmetic.
+
+Shipped in M3: profile edits (column-scoped `UPDATE` grant), address and schedule writes, and verification submission are all gated by `private.require_lab_manager` or an equivalent RLS policy. Status, verification decisions and suspension are not reachable through any column grant; they exist only as admin RPCs. `laboratory_members` is the sole source of per-lab authority, and a global `lab_owner`/`lab_staff` role without a membership row grants nothing.
 
 ### 3.1 RLS rules that are easy to get wrong
 
@@ -95,7 +97,7 @@ Enforcement points, in order: RLS policy → RPC authorization → database cons
 | T6 | **Duplicate bookings** | Double click, retry storm | Operational noise | `unique(patient_id, client_request_id)` + idempotent return | Concurrent-insert test |
 | T7 | **Concurrent transition race** — two staff confirm and cancel | Parallel RPC calls | Inconsistent state | `SELECT … FOR UPDATE` inside RPC; matrix re-checked after lock | Concurrency test with two sessions |
 | T8 | **Malicious document upload** | SVG/HTML/exe as "certificate" | Stored XSS, malware distribution | MIME allowlist + magic-byte check, 5MB cap, private bucket, `Content-Disposition: attachment`, no public URL | Upload tests per MIME |
-| T9 | **Document leakage** | Guess storage path | Exposure of lab licences/ID proofs | Bucket private; path prefixed by `lab_id`; storage policy checks membership; admin uses 60s signed URLs | Storage policy test |
+| T9 | **Document leakage** | Guess storage path | Exposure of lab licences/ID proofs | Bucket private; path prefixed by `lab_id`; storage policy checks membership; five-minute signed URLs with download disposition | Storage policy test |
 | T10 | **XSS** — stored in lab description/review | `<img onerror>` | Session theft | React escaping by default; no `dangerouslySetInnerHTML`; strict CSP; output-length limits; review moderation | CSP report + XSS payload tests |
 | T11 | **SQL injection** | Filter strings, RPC payloads | Data breach | PostgREST parameterises; dynamic SQL only with `format('%I/%L')` + allowlists; no string concatenation of user input | Code review checklist |
 | T12 | **Enumeration** | Probing slugs/emails | Privacy, competitive intel | Uniform 404 for invisible rows; generic signup/reset responses; rate limits | Manual + automated probes |
@@ -133,13 +135,13 @@ Specific rules:
 
 | Control | Implementation |
 |---|---|
-| Bucket | `lab-documents`, **private** |
-| Path | `{laboratory_id}/{verification_id}/{uuid}.{ext}` — first segment is the tenancy key |
-| Allowed types | `application/pdf`, `image/jpeg`, `image/png` (extension + MIME + magic bytes) |
-| Size | ≤ 5 MB (enforced in storage policy and again in metadata insert) |
-| Serving | Signed URLs, 60s TTL, admin-only; `Content-Disposition: attachment` |
-| Metadata | `laboratory_documents` row must match the storage object path (trigger verifies prefix ownership) |
-| Antivirus | **Next:** scan via Edge Function before marking verification `under_review` (ClamAV sidecar or provider API). Until then, PDFs are never rendered inline in the admin UI — download only. |
+| Bucket | `lab-documents`, **private**, 5 MB, `application/pdf` / `image/jpeg` / `image/png` |
+| Path | `{laboratory_id}/draft/{uuid}.{ext}` — first segment is the tenancy key |
+| Upload | Storage policy checks the caller is an active owner/manager of the laboratory in segment one; `private.try_uuid` fails closed on a malformed segment |
+| Metadata | The submission RPC re-reads `storage.objects.metadata` for every path, requires the path to sit under the laboratory, and re-checks MIME type and size before writing `laboratory_documents` |
+| Serving | Five-minute signed URLs with `download` disposition; lab members see their own evidence, admins see all |
+| Replacement | No UPDATE policy and DELETE is refused once a `laboratory_documents` row references the object. A correction is a new verification version |
+| Antivirus | **Next:** scan via Edge Function before marking verification `under_review` (ClamAV sidecar or provider API). Until then documents are downloaded, not rendered in-app, and admins are told the file is untrusted input |
 | Public access | `storage.objects` has no anon policy for this bucket |
 
 ## 7. Transport, headers, XSS hardening
@@ -165,9 +167,11 @@ Specific rules:
 
 ## 9. Audit logging
 
-Logged: role grants/revocations, lab status changes, verification decisions, booking status transitions, price changes (old→new), complaint status changes, admin data access to documents, account anonymisation.
+Implemented today: laboratory creation, submission, every verification decision (`verification.approved`, `.rejected`, `.changes_requested`) and laboratory suspend / reinstate / archive, all written by `SECURITY DEFINER` RPCs through `private.write_audit`.
 
-Not logged: patient phone numbers, addresses, free-text complaint bodies (ids only). Audit rows are immutable: `authenticated` has `SELECT` for admins only; no `UPDATE`/`DELETE` policy exists; retention 3 years.
+Not yet wired: role grants, booking transitions (M6), price changes (M4), complaint changes (M7), document access (the storage provider keeps access logs, but there is no row in `audit_logs` per view), and account anonymisation (accepted gap, ADR-014).
+
+Not logged anywhere: patient phone numbers, addresses, free-text complaint bodies (ids only). Audit rows are immutable: `authenticated` has `SELECT` for admins only, there is no `INSERT` grant, and no `UPDATE`/`DELETE` policy exists. Retention target is 3 years.
 
 ## 10. Secrets and environment
 
@@ -231,5 +235,6 @@ Not logged: patient phone numbers, addresses, free-text complaint bodies (ids on
 | No automated PII discovery in logs | Manual review + Sentry scrubbing | Before public launch |
 | SPA SEO limits | Documented in ADR-006 | Before marketing spend |
 | Account deletion does not re-prompt for the password | A stolen session can destroy an account; it cannot recover or transfer one. Re-authentication is M8 work, recorded in ADR-014 | M8 hardening |
-| Admin MFA guard not wired yet | No admin routes exist; TOTP enrolment UI is needed before it can be enforced in the UI. Admin RPCs will assert `aal2` in Postgres when they land (M3/M7) | M7 |
+| Admin MFA guard not wired yet | Admin routes now exist, but TOTP enrolment UI is needed before a guard can be enforced without trapping admins. Role checks are navigation only; admin RPCs still require the `admin` role in Postgres, and `aal2` assertions land with MFA in M7 | M7 |
+| Account erasure writes no audit row | `audit_logs` landed in M3, after erasure shipped; adding the row belongs with the audit retention policy | M8 |
 | A pre-erasure access token remains valid for up to 1h | JWT lifetime is platform-wide; refresh tokens are revoked immediately | Platform decision |

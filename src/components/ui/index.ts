@@ -8,6 +8,7 @@ export { ErrorState } from './ErrorState';
 export { Input } from './Input';
 export { PasswordField } from './PasswordField';
 export { Skeleton, SkeletonText } from './Skeleton';
+export { Textarea } from './Textarea';
 export { TextField } from './TextField';
 export { ToastProvider } from './ToastProvider';
 export { useToast } from './toast-context';

@@ -51,7 +51,16 @@ export function PublicLayout() {
           </Link>
 
           <div className="flex items-center gap-2">
-            <p className="mr-2 hidden items-center gap-1.5 text-sm text-ink-600 sm:flex">
+            <nav aria-label="Discover" className="hidden items-center gap-1 sm:flex">
+              <Link to="/laboratories" className={NAV_LINK}>
+                Laboratories
+              </Link>
+              <Link to="/lab" className={NAV_LINK}>
+                For laboratories
+              </Link>
+            </nav>
+
+            <p className="mr-2 hidden items-center gap-1.5 text-sm text-ink-600 lg:flex">
               <MapPin className="size-4 text-brand-700" aria-hidden="true" />
               <span>Indore, Madhya Pradesh</span>
             </p>

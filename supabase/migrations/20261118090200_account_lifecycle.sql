@@ -116,7 +116,7 @@ begin
          phone = null,
          avatar_path = null,
          preferred_city = null,
-         deleted_at = v_deleted_at
+         deleted_at = now()
    where id = v_uid;
 end;
 $$;

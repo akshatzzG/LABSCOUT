@@ -28,6 +28,28 @@ describe('toAppError', () => {
     expect(toAppError({ message: 'CONFLICT: already confirmed' }).code).toBe('CONFLICT');
   });
 
+  it('keeps the actionable detail of our own validation and conflict messages', () => {
+    const validation = toAppError({
+      message: 'VALIDATION_FAILED: the decision note must be at least 20 characters',
+    });
+    expect(validation.code).toBe('VALIDATION_FAILED');
+    expect(validation.message).toBe('the decision note must be at least 20 characters');
+
+    const conflict = toAppError({
+      message: 'CONFLICT: a verification is already in progress',
+    });
+    expect(conflict.code).toBe('CONFLICT');
+    expect(conflict.message).toBe('a verification is already in progress');
+  });
+
+  it('falls back to the default message when a validation token has no detail', () => {
+    const error = toAppError({ message: 'VALIDATION_FAILED' });
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.message).toBe(
+      'Some required information is missing. Check the highlighted items.',
+    );
+  });
+
   it('maps a missing auth session', () => {
     expect(toAppError({ name: 'AuthSessionMissingError', message: 'no session' }).code).toBe(
       'AUTH_REQUIRED',

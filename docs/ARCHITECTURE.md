@@ -68,7 +68,7 @@ flowchart LR
 | Domain contracts | `src/features/*/schemas`, `src/shared/schemas` | Zod schemas shared by forms *and* RPC payload validation |
 | Data access | `src/lib/supabase.ts` + `features/*/api/*.ts` | The only place that talks to Supabase |
 | Persistence & policy | `supabase/migrations` | Schema, constraints, indexes, RLS, RPCs, triggers |
-| Privileged integration | `supabase/functions` | Email outbox, admin-only bulk jobs, account anonymisation |
+| Privileged integration | `supabase/functions` | Email outbox and admin-only bulk jobs (none deployed yet) |
 
 Dependency direction is strictly downward. A component importing from `api/` is a code smell; a hook importing from `components/` is a bug.
 
@@ -132,7 +132,7 @@ We deliberately avoid a custom Node API server for MVP.
 | Multi-step / invariant-critical writes | Postgres RPC (`SECURITY DEFINER`) | Atomic, testable with pgTAP, no network round-trip races |
 | Admin bulk operations | RPC + Edge Function for long jobs | RPC for transactional core, function for orchestration/exports |
 | Email delivery | Edge Function draining `notification_outbox` | Retries, secrets, provider isolation |
-| Account deletion | RPC anonymise + Edge Function admin ban | Needs service role for `auth.admin` |
+| Account deletion | `delete_my_account()` RPC | Anonymises, bans and revokes sessions inside Postgres; no service-role secret in the request path (ADR-014) |
 
 **Why not Axios?** `supabase-js` already provides typed transport, auth header management, and Realtime. Adding Axios would mean re-implementing token refresh and error shapes for no benefit. Documented deviation from the suggested stack (ADR-007). Axios may return only if we add a third-party REST integration.
 
@@ -158,13 +158,16 @@ We deliberately avoid a custom Node API server for MVP.
 /tests                     canonical test directory
 /tests/:slug               test detail + price comparison
 /search?q=&locality=&...    unified search results
-/auth/login /auth/register /auth/register/lab /auth/verify /auth/reset
-/app/*                     patient portal (guarded: patient)
+/signin /signup /verify-email /forgot-password /reset-password /auth/callback
+/laboratories /laboratories/:slug
+/app/*                     patient portal (planned: patient role)
   dashboard, bookings, bookings/:id, profile, notifications
-/lab/*                     lab console (guarded: active lab membership)
-  dashboard, profile, verification, tests, prices, packages, bookings, staff, settings
-/admin/*                   admin console (guarded: admin + MFA)
-  dashboard, users, laboratories, verifications, catalog, bookings, complaints, audit
+/lab                       laboratory dashboard (guarded: signed in; membership per lab)
+/lab/new                   create a draft
+/lab/:labId/*              console (guarded: active lab membership)
+  overview, profile, operations, verification; tests, prices, packages, staff, bookings follow
+/admin/*                   admin console (guarded: admin role; aal2 assertion deferred to M7)
+  verifications, verifications/:id, labs; users, catalog, bookings, complaints, audit follow
 ```
 
 Guard components are UX only; every route's data is protected by RLS/RPC independently.
@@ -221,37 +224,38 @@ labscout/
 │  ├─ app/
 │  │  ├─ router.tsx
 │  │  ├─ providers.tsx
-│  │  ├─ guards/            RequireAuth, RequireRole, RequireLabMember, RequireMfa
-│  │  ├─ layouts/           PublicLayout, PatientLayout, LabLayout, AdminLayout
+│  │  ├─ guards/            RequireAuth, RequireRole (RequireMfa lands with MFA)
+│  │  ├─ layouts/           PublicLayout, LabConsoleLayout, AppLoading
 │  │  └─ error/             RouteError, NotFound, Forbidden
 │  ├─ features/
 │  │  ├─ auth/              api, components, hooks, schemas, pages
-│  │  ├─ laboratories/      public directory + profile
-│  │  ├─ catalog/           canonical tests, categories
-│  │  ├─ search/            unified search + comparison
-│  │  ├─ bookings/          patient booking flow + detail
-│  │  ├─ reviews/
-│  │  ├─ notifications/
-│  │  ├─ complaints/
-│  │  ├─ lab-console/       onboarding, verification, tests, prices, packages, staff, stats
-│  │  └─ admin/             users, verification queue, catalog, bookings, audit
+│  │  ├─ labs/              schemas, api, hooks, components, pages (+ pages/admin)
+│  │  ├─ home/              landing page
+│  │  ├─ legal/             privacy notice
+│  │  ├─ design-system/     dev-only surface, excluded from production builds
+│  │  ├─ catalog/           planned: canonical tests, categories
+│  │  ├─ search/            planned: unified search + comparison
+│  │  ├─ bookings/          planned: patient booking flow + detail
+│  │  ├─ reviews/           planned
+│  │  ├─ notifications/     planned
+│  │  └─ complaints/        planned
 │  ├─ components/
-│  │  ├─ ui/                button, input, select, dialog, table, tabs, badge, toast…
-│  │  ├─ feedback/          Spinner, Skeleton, EmptyState, ErrorState
-│  │  └─ layout/            Header, Footer, Sidebar, PageHeader
-│  ├─ lib/                  supabase.ts, query-client.ts, env.ts, format.ts, errors.ts, cn.ts
-│  ├─ shared/               types (generated), constants, schemas
+│  │  ├─ ui/                button, input, textarea, select, dialog, badge, toast…
+│  │  └─ feedback/          EmptyState, ErrorState, Skeleton live under ui/ for now
+│  ├─ lib/                  supabase.ts, query-client.ts, env.ts, format.ts, errors.ts, forms.ts, cn.ts
+│  ├─ shared/               hand-written types until `db:types` can run, constants, schemas
 │  ├─ styles/               index.css (@theme tokens)
+│  ├─ test/                 Vitest setup
 │  └─ main.tsx
 ├─ supabase/
-│  ├─ migrations/           <timestamp>_init.sql, <timestamp>_identity.sql, …
-│  ├─ functions/            send-notifications, admin-account-ops
-│  ├─ tests/                pgTAP: identity_rls.test.sql, booking_flow.test.sql, …
-│  ├─ seed.sql              local only
+│  ├─ migrations/           <timestamp>_init.sql, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage
+│  ├─ functions/            planned: send-notifications, admin bulk jobs
+│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding
+│  ├─ seed.sql              local only (demo owner + admin)
 │  └─ config.toml
 ├─ e2e/                     Playwright specs + fixtures
 ├─ docs/                    this documentation set
-├─ .github/workflows/       ci.yml, deploy.yml
+├─ .github/workflows/       ci.yml
 └─ public/
 ```
 

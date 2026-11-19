@@ -39,6 +39,10 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    // Typing-heavy userEvent tests (signup, password checklists) can exceed the
+    // 5 s default on a busy CI machine without any assertion failing.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     // Deterministic values so unit tests never depend on a developer's .env.local.
     env: {
       VITE_SUPABASE_URL: 'http://127.0.0.1:54321',

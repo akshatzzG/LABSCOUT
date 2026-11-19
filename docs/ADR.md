@@ -209,4 +209,28 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - Freeing `auth.users.email` means the address can be registered again; the new account is a new id. That is deliberate: otherwise deleting your account would permanently reserve your email.
 - An access token issued before erasure stays valid for up to one hour (the JWT lifetime). Refresh is impossible because the session row is gone, and `banned_until` blocks sign-in. Shortening that window means shorter-lived access tokens, a platform-wide trade-off, not an erasure-specific one.
 - Erasure does not require the password again. A stolen session can therefore destroy the account. Re-authentication before destructive actions is deferred to M8 and recorded in SECURITY.md as an accepted risk.
-- `audit_logs` does not exist yet; the deletion is observable only through `profiles.deleted_at`. When the audit table lands (M6), this RPC must write to it in the same transaction.
+- `audit_logs` did not exist when erasure shipped. The table now exists (M3) but erasure still does not write an audit row; adding one is deferred to M8 with the audit retention policy, and is recorded as an accepted gap in SECURITY.md.
+
+---
+
+## ADR-015 — Uploads are evidence; the submission RPC trusts storage, not the client
+
+**Status:** Accepted
+
+**Context.** Verification requires a registration certificate, owner identity and, when a GSTIN is claimed, a GST certificate. The browser uploads bytes to a private bucket, but a client can lie about a file's MIME type, size, path, or whether it uploaded anything at all. It can also call the submission RPC directly with paths it does not own.
+
+**Decision.**
+- Uploads go to `lab-documents/{laboratory_id}/draft/{uuid}.{ext}`. Storage policies scope inserts and deletes to active owners/managers of that laboratory and reads to any active member, checked through `private.is_lab_member`, with the first path segment parsed by `private.try_uuid` (a malformed segment fails closed).
+- `submit_laboratory_for_verification` never trusts the client's metadata. It reads `storage.objects.metadata` for every supplied path, requires the path to sit under `p_lab`, re-checks MIME type and size, and only then inserts `laboratory_documents` rows in the same transaction that creates the verification version.
+- Required-document rules live in the RPC, not the form: registration and owner identity always, GST certificate when `laboratories.gstin` is present. The client's checklist is a convenience that mirrors the same function, `requiredDocumentsFor`.
+- The submission is validated twice: a pass that validates every item with nothing written, then a pass that writes. A partially valid submission leaves no rows and no version behind.
+- There is no storage UPDATE policy and DELETE is blocked once a `laboratory_documents` row references the object. Evidence is append-only by construction; a correction is a new submission version.
+
+**Consequences.**
+- A forged MIME type or oversized file is rejected by the same rules the UI advertises. A submission missing required items raises `VALIDATION_FAILED` with the per-item gaps in `DETAIL`, so a caller that bypasses the checklist can still tell what is missing.
+- The bucket must remain private; any future public URL or CDN in front of it bypasses the signed-URL review path and is a regression.
+- Orphaned draft objects are possible if an owner uploads and never submits. A janitor job for unreferenced objects older than 30 days is deferred to M8.
+- Reviewer access is read-only through five-minute signed URLs, and admin access is a separate policy, so laboratory membership is not required to review evidence.
+
+---
+

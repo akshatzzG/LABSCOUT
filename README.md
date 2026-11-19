@@ -6,7 +6,7 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)** and **M2 (authentication & identity)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
+Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)** and **M3 (laboratory onboarding & verification)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
@@ -14,7 +14,8 @@ Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)** and **
 | Frontend foundation | Implemented — Vite 7, React 19, Router 7, Tailwind 4 tokens, UI primitives |
 | Identity schema + RLS | Implemented in migrations, **pgTAP unexecuted** |
 | Auth UI (signup, verification, login, reset, account, deletion) | Implemented — **end-to-end flow unexecuted** |
-| Laboratory, catalog, booking, admin | Not started — milestones M3–M7 |
+| Laboratory onboarding, verification queue, public laboratory pages | Implemented — **pgTAP and E2E unexecuted** |
+| Catalog, booking, dashboards | Not started — milestones M4–M7 |
 | Payments, reports, multi-city | Out of MVP scope |
 
 ## Documentation
@@ -58,7 +59,7 @@ Database (requires Docker to be running):
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
 npm run db:reset                    # applies every migration in supabase/migrations
-npm run db:test                     # pgTAP: identity, account lifecycle, storage policies
+npm run db:test                     # pgTAP: identity, account lifecycle, laboratory onboarding, storage policies
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -95,13 +96,13 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 110/110 passing across 16 files |
-| Production build | Pass — 227 KB gzip initial (react 100.7, supabase 59.2, data 33.7, app 26.5, CSS 6.6) |
+| Vitest | 131/131 passing across 18 files |
+| Production build | Pass — 230 KB gzip initial (react 100.7, supabase 59.2, data 35.0, app 28.1, CSS 7.2); M3 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
 
-Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M3:
+Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M4:
 
 ```bash
 npx playwright install chromium && npm run e2e
@@ -114,11 +115,11 @@ E2E_SUPABASE=1 npm run e2e
 
 ```
 src/
-  app/          router, providers, guards (M2), layouts, error boundaries
-  features/     auth, home, design-system (dev-only), + domain features as they land
+  app/          router, providers, guards, layouts, error boundaries
+  features/     auth, labs, home, design-system (dev-only), + domain features as they land
   components/ui design system primitives
   lib/          supabase client, env validation, errors, formatting, query client
-  shared/       generated database types, constants, schemas
+  shared/       database types (hand-written until `db:types` can run), constants, schemas
 supabase/
   migrations/   forward-only SQL migrations
   tests/        pgTAP suites
@@ -137,6 +138,8 @@ docs/           architecture and product documentation
 - Account deletion is a single `SECURITY DEFINER` RPC that anonymises the profile, releases the email address, revokes every session and bans the auth user — no service-role key enters the request path (ADR-014).
 - Email links use PKCE with `detectSessionInUrl` disabled, so only `/auth/callback` and `/reset-password` exchange them.
 - Avatars live in a private bucket with per-user folder policies; reads use short-lived signed URLs.
+- Laboratory status is not a writable column: managers can edit profile columns only, and verification, suspension and archiving happen through admin `SECURITY DEFINER` RPCs with audit rows.
+- Verification evidence lives in a private `lab-documents` bucket scoped by laboratory id. Submission re-reads the stored object's real MIME type and size, and evidence cannot be deleted once submitted.
 - Role checks in the router are navigation affordances only — every read and write is authorised again in Postgres.
 
 ## Contributing

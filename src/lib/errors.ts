@@ -16,6 +16,7 @@ export type AppErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'INVALID_INPUT'
+  | 'VALIDATION_FAILED'
   | 'CONFLICT'
   | 'RATE_LIMITED'
   | 'INTERNAL';
@@ -28,6 +29,7 @@ const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
   FORBIDDEN: 'You do not have permission to do that.',
   NOT_FOUND: 'We could not find what you were looking for.',
   INVALID_INPUT: 'Please check the highlighted fields and try again.',
+  VALIDATION_FAILED: 'Some required information is missing. Check the highlighted items.',
   CONFLICT: 'That action conflicts with the current state. Refresh and try again.',
   RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
   INTERNAL: 'Something went wrong on our side. Please try again.',
@@ -105,7 +107,16 @@ export function toAppError(error: unknown): AppError {
 
   // 1. Explicit RPC tokens win: RAISE EXCEPTION 'CONFLICT: ...'
   const token = ERROR_TOKENS.find((candidate) => rawMessage.startsWith(candidate));
-  if (token) return new AppError(token, undefined, error);
+  if (token) {
+    // Validation and conflict messages are written by our own RPCs for humans,
+    // and they carry the actionable part ("the note must be at least 20
+    // characters"). Keep it instead of flattening to the generic default.
+    if (token === 'VALIDATION_FAILED' || token === 'CONFLICT') {
+      const detail = rawMessage.slice(token.length).replace(/^:\s*/, '').trim();
+      if (detail) return new AppError(token, detail, error);
+    }
+    return new AppError(token, undefined, error);
+  }
 
   // 2. GoTrue prose
   for (const [pattern, mapped] of AUTH_MESSAGE_PATTERNS) {
