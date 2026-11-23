@@ -349,6 +349,199 @@ export type Database = {
         };
         Relationships: [];
       };
+      test_categories: {
+        Row: {
+          id: string;
+          slug: string;
+          name: string;
+          description: string | null;
+          icon: string | null;
+          sort_order: number;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug?: string;
+          name: string;
+          description?: string | null;
+          icon?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          name?: string;
+          description?: string | null;
+          icon?: string | null;
+          sort_order?: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      diagnostic_tests: {
+        Row: {
+          id: string;
+          category_id: string;
+          slug: string;
+          name: string;
+          short_name: string | null;
+          aliases: string[];
+          description: string | null;
+          sample_type: string | null;
+          container: string | null;
+          fasting_required: boolean;
+          fasting_hours: number | null;
+          report_tat_hours: number | null;
+          is_active: boolean;
+          search_vector: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          category_id: string;
+          slug?: string;
+          name: string;
+          short_name?: string | null;
+          aliases?: string[];
+          description?: string | null;
+          sample_type?: string | null;
+          container?: string | null;
+          fasting_required?: boolean;
+          fasting_hours?: number | null;
+          report_tat_hours?: number | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          category_id?: string;
+          slug?: string;
+          name?: string;
+          short_name?: string | null;
+          aliases?: string[];
+          description?: string | null;
+          sample_type?: string | null;
+          container?: string | null;
+          fasting_required?: boolean;
+          fasting_hours?: number | null;
+          report_tat_hours?: number | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      laboratory_tests: {
+        Row: {
+          id: string;
+          laboratory_id: string;
+          diagnostic_test_id: string;
+          price_paise: number;
+          list_price_paise: number | null;
+          is_available: boolean;
+          home_collection_available: boolean;
+          report_tat_hours: number | null;
+          preparation_notes: string | null;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          laboratory_id: string;
+          diagnostic_test_id: string;
+          price_paise: number;
+          list_price_paise?: number | null;
+          is_available?: boolean;
+          home_collection_available?: boolean;
+          report_tat_hours?: number | null;
+          preparation_notes?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          laboratory_id?: string;
+          diagnostic_test_id?: string;
+          price_paise?: number;
+          list_price_paise?: number | null;
+          is_available?: boolean;
+          home_collection_available?: boolean;
+          report_tat_hours?: number | null;
+          preparation_notes?: string | null;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      test_packages: {
+        Row: {
+          id: string;
+          laboratory_id: string;
+          name: string;
+          description: string | null;
+          price_paise: number;
+          list_price_paise: number | null;
+          is_active: boolean;
+          home_collection_available: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          laboratory_id: string;
+          name: string;
+          description?: string | null;
+          price_paise: number;
+          list_price_paise?: number | null;
+          is_active?: boolean;
+          home_collection_available?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          laboratory_id?: string;
+          name?: string;
+          description?: string | null;
+          price_paise?: number;
+          list_price_paise?: number | null;
+          is_active?: boolean;
+          home_collection_available?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      package_tests: {
+        Row: {
+          package_id: string;
+          laboratory_id: string;
+          diagnostic_test_id: string;
+        };
+        Insert: {
+          package_id: string;
+          laboratory_id: string;
+          diagnostic_test_id: string;
+        };
+        Update: {
+          package_id?: string;
+          laboratory_id?: string;
+          diagnostic_test_id?: string;
+        };
+        Relationships: [];
+      };
       audit_logs: {
         Row: {
           id: number;
@@ -393,7 +586,52 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      v_public_lab_tests: {
+        Row: {
+          offer_id: string;
+          laboratory_id: string;
+          laboratory_slug: string;
+          laboratory_name: string;
+          rating_avg: number;
+          rating_count: number;
+          locality: string | null;
+          pincode: string | null;
+          latitude: number | null;
+          longitude: number | null;
+          diagnostic_test_id: string;
+          test_slug: string;
+          test_name: string;
+          short_name: string | null;
+          category_name: string;
+          price_paise: number;
+          list_price_paise: number | null;
+          home_collection_available: boolean;
+          report_tat_hours: number | null;
+          price_updated_at: string;
+        };
+        Relationships: [];
+      };
+      v_public_laboratory_cards: {
+        Row: {
+          id: string;
+          slug: string;
+          name: string;
+          description: string | null;
+          nabl_accredited: boolean;
+          home_collection_available: boolean;
+          home_collection_fee_paise: number;
+          rating_avg: number;
+          rating_count: number;
+          locality: string | null;
+          city: string | null;
+          pincode: string | null;
+          latitude: number | null;
+          longitude: number | null;
+          test_count: number;
+          min_price_paise: number | null;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
       health_check: {
@@ -440,6 +678,36 @@ export type Database = {
         Args: { p_lab: string; p_hours: Json };
         Returns: undefined;
       };
+      bulk_upsert_lab_tests: {
+        Args: { p_lab: string; p_items: Json };
+        Returns: number;
+      };
+      delete_lab_test: {
+        Args: { p_lab: string; p_offer: string };
+        Returns: undefined;
+      };
+      save_test_package: {
+        Args: { p_lab: string; p_package: string | null; p_payload: Json };
+        Returns: string;
+      };
+      merge_diagnostic_tests: {
+        Args: { p_source: string; p_target: string };
+        Returns: undefined;
+      };
+      search_diagnostic_tests: {
+        Args: { p_query?: string | null; p_limit?: number };
+        Returns: Array<{
+          id: string;
+          slug: string;
+          name: string;
+          short_name: string | null;
+          category_id: string;
+          category_name: string;
+          sample_type: string | null;
+          fasting_required: boolean;
+          report_tat_hours: number | null;
+        }>;
+      };
     };
     Enums: {
       app_role: 'patient' | 'lab_owner' | 'lab_staff' | 'admin';
@@ -476,6 +744,17 @@ export type LabOperatingHours = Tables<'lab_operating_hours'>;
 export type LaboratoryVerification = Tables<'laboratory_verifications'>;
 export type LaboratoryDocument = Tables<'laboratory_documents'>;
 export type AuditLog = Tables<'audit_logs'>;
+
+export type TestCategory = Tables<'test_categories'>;
+export type DiagnosticTest = Tables<'diagnostic_tests'>;
+export type LaboratoryTest = Tables<'laboratory_tests'>;
+export type TestPackage = Tables<'test_packages'>;
+export type PackageTest = Tables<'package_tests'>;
+
+export type PublicLabTest = Database['public']['Views']['v_public_lab_tests']['Row'];
+export type PublicLaboratoryCard = Database['public']['Views']['v_public_laboratory_cards']['Row'];
+export type DiagnosticTestSearchResult =
+  Database['public']['Functions']['search_diagnostic_tests']['Returns'][number];
 
 export type LabMemberRole = Database['public']['Enums']['lab_member_role'];
 export type LaboratoryStatus = Database['public']['Enums']['laboratory_status'];

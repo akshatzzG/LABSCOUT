@@ -14,12 +14,21 @@ export function AdminLaboratoriesPage() {
 
   return (
     <div className="container-page flex flex-col gap-6 py-10">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Laboratories</h1>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-600">
-          Every laboratory on the platform, including drafts. Suspending hides a verified laboratory
-          from patients immediately; archiving retires it permanently. Both require a reason.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Laboratories</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-ink-600">
+            Every laboratory on the platform, including drafts. Suspending hides a verified
+            laboratory from patients immediately; archiving retires it permanently. Both require a
+            reason.
+          </p>
+        </div>
+        <Link
+          to="/admin/catalog"
+          className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
+        >
+          Canonical catalog
+        </Link>
       </header>
 
       {laboratories.isLoading ? (

@@ -10,7 +10,46 @@
 -- These are throwaway local credentials. The seed never runs against a hosted
 -- project, and nothing in the application depends on these rows existing.
 --
--- Canonical test catalogue and price seed data arrives with M4.
+-- Canonical test catalogue for local development and the catalog E2E spec.
+-- Idempotent: the slug trigger generates a stable slug from the name.
+
+insert into public.test_categories (name, description, sort_order)
+values
+  ('Hematology', 'Blood counts and cell morphology.', 10),
+  ('Biochemistry', 'Chemistry, liver, kidney and metabolic panels.', 20),
+  ('Hormones', 'Thyroid and endocrine tests.', 30),
+  ('Vitamins', 'Vitamin and micronutrient levels.', 40),
+  ('Clinical Pathology', 'Urine, stool and routine microscopy.', 50)
+on conflict (slug) do nothing;
+
+insert into public.diagnostic_tests (
+  category_id, name, short_name, aliases, sample_type, fasting_required,
+  fasting_hours, report_tat_hours
+)
+select
+  c.id,
+  t.name,
+  t.short_name,
+  t.aliases,
+  t.sample_type,
+  t.fasting_required,
+  t.fasting_hours,
+  t.report_tat_hours
+from (
+  values
+    ('Hematology', 'Complete Blood Count (CBC)', 'CBC', array['cbc', 'blood count', 'haemogram'], 'Blood', false, null::smallint, 24),
+    ('Hormones', 'Thyroid Profile', 'Thyroid', array['thyroid', 'tsh', 't3', 't4'], 'Blood', false, null, 24),
+    ('Biochemistry', 'Fasting Blood Sugar', 'FBS', array['fasting sugar', 'glucose'], 'Blood', true, 8::smallint, 12),
+    ('Biochemistry', 'Lipid Profile', 'Lipid', array['cholesterol', 'lipid'], 'Blood', true, 12::smallint, 24),
+    ('Vitamins', 'Vitamin D', 'Vit D', array['25 oh vitamin d', 'vitamin d3'], 'Blood', false, null, 48),
+    ('Biochemistry', 'HbA1c', 'HbA1c', array['glycated haemoglobin', 'a1c'], 'Blood', false, null, 24),
+    ('Biochemistry', 'Liver Function Test', 'LFT', array['liver', 'hepatic'], 'Blood', false, null, 24),
+    ('Biochemistry', 'Kidney Function Test', 'KFT', array['renal', 'kidney'], 'Blood', false, null, 24),
+    ('Clinical Pathology', 'Urine Routine', 'Urine', array['urine routine', 'urinalysis'], 'Urine', false, null, 12),
+    ('Biochemistry', 'C-Reactive Protein', 'CRP', array['crp', 'inflammation'], 'Blood', false, null, 24)
+) as t(category, name, short_name, aliases, sample_type, fasting_required, fasting_hours, report_tat_hours)
+join public.test_categories c on c.name = t.category
+on conflict do nothing;
 
 do $$
 declare

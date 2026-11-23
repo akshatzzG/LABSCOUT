@@ -125,6 +125,21 @@ const routes: RouteObject[] = [
                 },
               },
               {
+                path: 'tests',
+                lazy: async () => {
+                  const { LabTestsPage } = await import('@/features/catalog/pages/LabTestsPage');
+                  return { Component: LabTestsPage };
+                },
+              },
+              {
+                path: 'packages',
+                lazy: async () => {
+                  const { LabPackagesPage } =
+                    await import('@/features/catalog/pages/LabPackagesPage');
+                  return { Component: LabPackagesPage };
+                },
+              },
+              {
                 path: 'verification',
                 lazy: async () => {
                   const { LabVerificationPage } =
@@ -162,6 +177,14 @@ const routes: RouteObject[] = [
                   const { AdminLaboratoriesPage } =
                     await import('@/features/labs/pages/admin/AdminLaboratoriesPage');
                   return { Component: AdminLaboratoriesPage };
+                },
+              },
+              {
+                path: 'admin/catalog',
+                lazy: async () => {
+                  const { AdminCatalogPage } =
+                    await import('@/features/catalog/pages/admin/AdminCatalogPage');
+                  return { Component: AdminCatalogPage };
                 },
               },
             ],

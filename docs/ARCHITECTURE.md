@@ -129,6 +129,7 @@ We deliberately avoid a custom Node API server for MVP.
 |---|---|---|
 | Public catalog reads | PostgREST on `security_invoker` views | RLS is the filter; no duplicated authorization code |
 | Own-data reads (bookings, notifications) | PostgREST on tables | RLS covers it; fewer moving parts |
+| Price-book and package writes | `SECURITY DEFINER` RPC (`bulk_upsert_lab_tests`, `save_test_package`, `delete_lab_test`) | Manager check, two-pass validation, whole-batch rollback, trigger audit (ADR-016) |
 | Multi-step / invariant-critical writes | Postgres RPC (`SECURITY DEFINER`) | Atomic, testable with pgTAP, no network round-trip races |
 | Admin bulk operations | RPC + Edge Function for long jobs | RPC for transactional core, function for orchestration/exports |
 | Email delivery | Edge Function draining `notification_outbox` | Retries, secrets, provider isolation |
@@ -165,9 +166,9 @@ We deliberately avoid a custom Node API server for MVP.
 /lab                       laboratory dashboard (guarded: signed in; membership per lab)
 /lab/new                   create a draft
 /lab/:labId/*              console (guarded: active lab membership)
-  overview, profile, operations, verification; tests, prices, packages, staff, bookings follow
+  overview, profile, operations, verification, tests (prices), packages, staff, bookings follow
 /admin/*                   admin console (guarded: admin role; aal2 assertion deferred to M7)
-  verifications, verifications/:id, labs; users, catalog, bookings, complaints, audit follow
+  verifications, verifications/:id, labs, catalog; users, bookings, complaints, audit follow
 ```
 
 Guard components are UX only; every route's data is protected by RLS/RPC independently.
@@ -233,7 +234,7 @@ labscout/
 │  │  ├─ home/              landing page
 │  │  ├─ legal/             privacy notice
 │  │  ├─ design-system/     dev-only surface, excluded from production builds
-│  │  ├─ catalog/           planned: canonical tests, categories
+│  │  ├─ catalog/           canonical search, price grid, packages, admin catalogue CRUD
 │  │  ├─ search/            planned: unified search + comparison
 │  │  ├─ bookings/          planned: patient booking flow + detail
 │  │  ├─ reviews/           planned
@@ -248,10 +249,10 @@ labscout/
 │  ├─ test/                 Vitest setup
 │  └─ main.tsx
 ├─ supabase/
-│  ├─ migrations/           <timestamp>_init.sql, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage
+│  ├─ migrations/           <timestamp>_init.sql, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage, _catalog
 │  ├─ functions/            planned: send-notifications, admin bulk jobs
-│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding
-│  ├─ seed.sql              local only (demo owner + admin)
+│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding, catalog_pricing
+│  ├─ seed.sql              local only (demo owner + admin + canonical catalogue)
 │  └─ config.toml
 ├─ e2e/                     Playwright specs + fixtures
 ├─ docs/                    this documentation set
@@ -277,3 +278,9 @@ Full ADRs in `ADR.md`. Summary:
 | 008 | Roles = global capability; authority = per-lab membership row |
 | 009 | Verification is a versioned submission with documents, not a boolean flag |
 | 010 | Notifications use a transactional outbox, not inline email calls |
+| 011 | Account deletion anonymises and retains bookings; it never cascades |
+| 012 | Zod schemas are shared between forms and RPC payloads |
+| 013 | Initial JS budget is 250 KB gzip |
+| 014 | Account erasure is a `SECURITY DEFINER` RPC, not an Edge Function |
+| 015 | Uploads are evidence; the submission RPC trusts storage metadata, not the client |
+| 016 | Price-book and package writes are RPC-only; price audit is trigger-backed |

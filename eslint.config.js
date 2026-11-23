@@ -16,6 +16,8 @@ export default tseslint.config(
       'test-results/**',
       'supabase/**',
       'node_modules/**',
+      // Separate, unrelated project checked out inside the workspace.
+      'pathologyfinder-frontend/**',
     ],
   },
   js.configs.recommended,

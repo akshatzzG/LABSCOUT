@@ -110,16 +110,28 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M4 — Catalog, pricing, packages
 
-**Build**
-- Admin catalog CRUD + merge RPC; category management.
-- Lab test catalog: add from canonical search (trigram), set price/list price/TAT/home-collection flag.
-- Bulk price editor: paste/CSV-like grid, single transactional RPC, per-row validation with rollback on any error.
-- Package builder: select tests, price, see itemised total and saving; composite-FK errors surfaced as human messages.
-- Public read models finalised (`v_public_lab_tests`, `v_public_laboratory_cards`).
+**Built**
+- `test_categories` and `diagnostic_tests`: generated `tsvector` + trigram indexes, admin-only writes through RLS and column grants, server-generated slugs, and an audit row for every catalog change. Deactivate instead of deleting.
+- `laboratory_tests` (one offer per lab and canonical test), `test_packages` and `package_tests`. Composite foreign keys make a cross-lab package item or a test the lab does not sell impossible at the storage layer.
+- Price-book and package writes are RPC-only: `bulk_upsert_lab_tests` (two-pass validation, max 500 rows, whole batch rejected on one bad row), `delete_lab_test` (refuses rows used by a package), `save_test_package` (replaces the item set atomically), `merge_diagnostic_tests` (admin dedupe, repoints offers and package items).
+- Price changes are audited by a trigger rather than by the RPC, so every insert, update and merge records the old and new amounts even if a future definer path forgets to call `write_audit`.
+- `search_diagnostic_tests`: trigram-assisted search over name, short name and aliases, invoker rights so RLS still applies.
+- Public read models `v_public_lab_tests` and `v_public_laboratory_cards`, both `security_invoker`, hiding unverified, suspended, archived and unavailable rows.
+- Owner console: tests & prices page with canonical search, editable grid, CSV-like paste and one atomic save; package builder with per-test prices, itemised total and saving.
+- Admin console: category CRUD, canonical test CRUD and a merge panel.
+- Seed catalogue (10 common tests in five categories) so a fresh `db reset` has something to price.
 
-**Gate:** 50-row bulk update succeeds atomically; one invalid row rolls back everything. Package containing a non-offered test is rejected by the DB. Price change is audited with old→new.
+**Deferred**
+- Patient-facing test detail and comparison pages: M5, where search and discovery live. The RPC and read model they will use are already in place.
+- Distance sort and PostGIS geography: M5.
+- Category icons and laboratory logo upload: M7, with the storage and image work.
+- Telling patients that a price changed on a saved offer: M6, with notifications. Bookings snapshot their own price, so existing bookings are unaffected.
 
-**Risks:** Grid UX for non-technical owners (test with 3 real owners before polishing), performance of bulk RPC.
+**Gate:** 50-row bulk update succeeds atomically; one invalid row rolls back everything. A package containing a non-offered test is rejected by the database. A price change is audited with old→new.
+
+**Status:** database, UI and 148 unit tests are written (17 new for money conversion, price rows, CSV paste, packages and aliases). `supabase/tests/catalog_pricing.test.sql` (45 assertions) and `e2e/catalog.spec.ts` exist but **have not been executed**: Docker and Playwright browsers are absent. The seed now includes a canonical catalogue for the E2E flow.
+
+**Risks:** The grid is dense for a non-technical owner; validate with three real owners before polishing. A 500-row save writes one audit row per changed offer, so the bulk path should be measured against a real price book before raising the cap. Package savings are derived from current prices, not frozen, so a later price change can make a package look better or worse until M6 snapshots offers at booking time.
 
 ---
 

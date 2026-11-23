@@ -6,7 +6,7 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)** and **M3 (laboratory onboarding & verification)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
+Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)** and **M4 (catalog, pricing & packages)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
@@ -15,7 +15,8 @@ Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 
 | Identity schema + RLS | Implemented in migrations, **pgTAP unexecuted** |
 | Auth UI (signup, verification, login, reset, account, deletion) | Implemented — **end-to-end flow unexecuted** |
 | Laboratory onboarding, verification queue, public laboratory pages | Implemented — **pgTAP and E2E unexecuted** |
-| Catalog, booking, dashboards | Not started — milestones M4–M7 |
+| Catalog, per-lab price book, packages, admin catalog | Implemented — UI and unit tests pass; **pgTAP and E2E unexecuted** |
+| Public discovery, booking, dashboards | Not started — milestones M5–M7 |
 | Payments, reports, multi-city | Out of MVP scope |
 
 ## Documentation
@@ -59,7 +60,7 @@ Database (requires Docker to be running):
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
 npm run db:reset                    # applies every migration in supabase/migrations
-npm run db:test                     # pgTAP: identity, account lifecycle, laboratory onboarding, storage policies
+npm run db:test                     # pgTAP: identity, account lifecycle, laboratory onboarding, catalog pricing, storage policies
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -80,11 +81,11 @@ Local URLs:
 npm run format:check     # Prettier
 npm run lint             # ESLint, zero warnings tolerated
 npm run typecheck        # app + node/config projects
-npm run test             # Vitest (110 tests)
+npm run test             # Vitest (148 tests)
 npm run build            # typecheck + production bundle
 npm run verify           # lint + test + build
 npm run e2e              # Playwright (requires `npx playwright install chromium`)
-E2E_SUPABASE=1 npm run e2e   # adds the full auth flow; needs `npm run db:start`
+E2E_SUPABASE=1 npm run e2e   # adds the auth + catalog flows; needs `npm run db:start`
 ```
 
 CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
@@ -96,13 +97,13 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 131/131 passing across 18 files |
-| Production build | Pass — 230 KB gzip initial (react 100.7, supabase 59.2, data 35.0, app 28.1, CSS 7.2); M3 routes are lazy chunks |
+| Vitest | 148/148 passing across 19 files |
+| Production build | Pass — 233 KB gzip initial (react 100.7, supabase 59.2, data 35.0, app 28.3, CSS 10.1); M3/M4 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
 
-Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M4:
+Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M5:
 
 ```bash
 npx playwright install chromium && npm run e2e
@@ -116,7 +117,7 @@ E2E_SUPABASE=1 npm run e2e
 ```
 src/
   app/          router, providers, guards, layouts, error boundaries
-  features/     auth, labs, home, design-system (dev-only), + domain features as they land
+  features/     auth, labs, catalog, home, design-system (dev-only), + domain features as they land
   components/ui design system primitives
   lib/          supabase client, env validation, errors, formatting, query client
   shared/       database types (hand-written until `db:types` can run), constants, schemas
@@ -140,6 +141,11 @@ docs/           architecture and product documentation
 - Avatars live in a private bucket with per-user folder policies; reads use short-lived signed URLs.
 - Laboratory status is not a writable column: managers can edit profile columns only, and verification, suspension and archiving happen through admin `SECURITY DEFINER` RPCs with audit rows.
 - Verification evidence lives in a private `lab-documents` bucket scoped by laboratory id. Submission re-reads the stored object's real MIME type and size, and evidence cannot be deleted once submitted.
+- The canonical catalogue is admin-only through RLS plus column grants; `slug` and `search_vector` are not client-writable, and slugs are generated by trigger.
+- The per-lab price book and packages have `SELECT`-only grants. `bulk_upsert_lab_tests`, `delete_lab_test` and `save_test_package` are manager-checked definer RPCs; the bulk path validates every row before writing any, so one bad row rolls back the batch (ADR-016).
+- Composite foreign keys make a package containing another lab's test, or a test the lab does not offer, impossible at the storage layer.
+- Price-book and canonical-catalogue changes are audited by triggers with old → new values, so a future write path cannot change a price silently.
+- Public price and directory read models are `security_invoker` views, so RLS remains the only filter.
 - Role checks in the router are navigation affordances only — every read and write is authorised again in Postgres.
 
 ## Contributing
