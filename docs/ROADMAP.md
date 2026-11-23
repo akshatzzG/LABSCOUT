@@ -137,16 +137,25 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M5 — Public discovery & price comparison
 
-**Build**
-- Home, how it works, about, contact, privacy, terms.
-- Search: unified query (test/lab), filters (locality, price, home collection, availability), sorts (price, distance, rating), pagination, empty/error states.
-- Test detail page: price comparison table across labs, distance, rating, "book" CTA.
-- Lab profile: verification badge, timings, packages, offered tests, reviews, map link.
-- SEO: meta tags, canonical URLs, sitemap, structured data (`MedicalBusiness`, `MedicalTest`) — static generation deferred per ADR-006 but metadata wired now.
+**Built**
+- `20261118090650_search`: `v_public_test_summaries`, `search_test_summaries`, `search_test_offers` and `search_laboratories`. All are `security_invoker`, return `total_count` with one page, and accept typed sort keys (no dynamic SQL). The M4 card view is replaced so its counts ignore deactivated tests and categories. ADR-017 records the design.
+- Unified `/search` returning matching canonical tests and laboratories, with deep links to the filtered directories. `/tests` adds category filtering; `/laboratories` moves from client-side filtering to the server-side RPC with area, home collection, rating/name/distance sorts and "show more".
+- Test detail (`/tests/:slug`): metadata, local price comparison table (desktop) and cards (mobile), paise-exact amounts, lowest-price badge, locality/price/home-collection filters, rating and opt-in distance sorts, pagination, honest booking notice and `MedicalTest` JSON-LD.
+- Laboratory profile: verification and NABL badges, address with map link, hours, contact, offered tests with published prices, active packages with itemised totals, home-collection details, and `MedicalBusiness` JSON-LD.
+- Home, how it works, about, contact, terms and privacy pages. The home page's illustrative price block is gone; its real search field opens the live directory. Filtered result pages are `noindex` and canonicalise to the bare path.
+- `robots.txt`, a static `sitemap.xml`, and `npm run sitemap:generate` which adds active test and verified laboratory URLs using the anon key only.
+
+**Deferred**
+- Booking CTA and any checkout: M6. M5 states plainly that booking is not open and links to each laboratory's contact details.
+- Patient reviews: M7. The `reviews` table does not exist yet, so the profile says reviews are not collected instead of showing an empty rating widget.
+- PostGIS geography column and index-backed distance: later milestone; haversine is sufficient for a single city (ADR-017).
+- Lighthouse measurement: requires a running app and browser, unavailable on this machine.
 
 **Gate:** Typo query returns the right canonical test; comparison sorted by price is correct to the paise; unverified lab unreachable; Lighthouse ≥90 perf/a11y on search and profile at mobile emulation.
 
-**Risks:** Search relevance tuning; distance sort without location; N+1 via per-card queries (ban: one RPC per page).
+**Status:** migration, seed fixtures, UI, 18 new unit assertions (`searchParams`, SEO, `OfferTable`) plus an updated home suite, and `supabase/tests/discovery_search.test.sql` (46 assertions) plus `e2e/discovery.spec.ts` are written. `npm run verify` is green. **The pgTAP suite and E2E flows have not been executed** (no Docker, no Playwright browsers), and the Lighthouse gate has not been measured. The local seed deliberately includes a draft laboratory with a ₹100 CBC offer: it must never appear in any public result.
+
+**Risks:** Search relevance tuning (alias list and threshold are the lever); distance sort without location (explicit opt-in and fallback); N+1 via per-card queries (banned — one RPC per page section). Money must stay in integer paise from SQL to display; a rounded rupee on the comparison page is a gate failure.
 
 ---
 

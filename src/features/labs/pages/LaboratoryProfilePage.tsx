@@ -1,17 +1,127 @@
-import { Clock, Mail, MapPin, Phone, ShieldCheck } from 'lucide-react';
+import {
+  Clock,
+  ExternalLink,
+  Mail,
+  MapPin,
+  Package,
+  Phone,
+  ShieldCheck,
+  Star,
+  Truck,
+} from 'lucide-react';
 import { Link, useParams } from 'react-router';
 
 import { Badge, ErrorState, Skeleton } from '@/components/ui';
 import { formatPaise, formatSlot } from '@/lib/format';
+import { usePageMeta } from '@/lib/seo';
+
+import { usePublicLabCatalogue, usePublicLabPackages } from '@/features/discovery/hooks';
 
 import { WEEKDAYS } from '../schemas';
 import { usePublicLaboratory } from '../hooks';
 
 const ORDERED_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
+const SCHEMA_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function LaboratoryProfilePage() {
   const { slug } = useParams();
   const laboratory = usePublicLaboratory(slug);
+  const lab = laboratory.data?.laboratory;
+  const catalogue = usePublicLabCatalogue(lab?.id);
+  const packages = usePublicLabPackages(lab?.id);
+
+  const offers = catalogue.data ?? [];
+  const catalogueById = new Map(offers.map((offer) => [offer.diagnostic_test_id, offer]));
+  const address = laboratory.data?.address ?? null;
+  const hours = laboratory.data?.hours ?? [];
+  const hoursByDay = new Map(hours.map((row) => [row.day_of_week, row]));
+
+  const mapUrl = address
+    ? address.latitude !== null && address.longitude !== null
+      ? `https://www.google.com/maps/search/?api=1&query=${address.latitude},${address.longitude}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          [address.line1, address.locality, address.city, address.pincode]
+            .filter(Boolean)
+            .join(', '),
+        )}`
+    : null;
+
+  usePageMeta({
+    title: lab ? `${lab.name} — laboratory in Indore` : 'Laboratory profile',
+    description: lab
+      ? `${lab.name} is a verified laboratory in ${address?.locality ?? 'Indore'}. See opening hours, offered test prices, packages and home-collection details.`
+      : 'Verified laboratory profile, opening hours, offered tests, prices and packages.',
+    canonicalPath: slug ? `/laboratories/${slug}` : '/laboratories',
+    jsonLd: lab
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'MedicalBusiness',
+          name: lab.name,
+          url: `${window.location.origin}/laboratories/${lab.slug}`,
+          telephone: lab.phone,
+          email: lab.email,
+          ...(lab.description ? { description: lab.description } : {}),
+          ...(address
+            ? {
+                address: {
+                  '@type': 'PostalAddress',
+                  streetAddress: [address.line1, address.line2].filter(Boolean).join(', '),
+                  addressLocality: address.city,
+                  addressRegion: address.state,
+                  postalCode: address.pincode,
+                  addressCountry: 'IN',
+                },
+                ...(address.latitude !== null && address.longitude !== null
+                  ? {
+                      geo: {
+                        '@type': 'GeoCoordinates',
+                        latitude: address.latitude,
+                        longitude: address.longitude,
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
+          ...(lab.rating_count > 0
+            ? {
+                aggregateRating: {
+                  '@type': 'AggregateRating',
+                  ratingValue: lab.rating_avg,
+                  ratingCount: lab.rating_count,
+                },
+              }
+            : {}),
+          ...(hours.length > 0
+            ? {
+                openingHoursSpecification: hours
+                  .filter(
+                    (row) => !row.is_closed && row.opens_at !== null && row.closes_at !== null,
+                  )
+                  .map((row) => ({
+                    '@type': 'OpeningHoursSpecification',
+                    dayOfWeek: `https://schema.org/${SCHEMA_DAYS[row.day_of_week]}`,
+                    opens: row.opens_at,
+                    closes: row.closes_at,
+                  })),
+              }
+            : {}),
+          ...(offers.length > 0
+            ? {
+                makesOffer: offers.slice(0, 20).map((offer) => ({
+                  '@type': 'Offer',
+                  priceCurrency: 'INR',
+                  price: offer.price_paise / 100,
+                  itemOffered: {
+                    '@type': 'MedicalTest',
+                    name: offer.test_name,
+                    url: `${window.location.origin}/tests/${offer.test_slug}`,
+                  },
+                })),
+              }
+            : {}),
+        }
+      : undefined,
+  });
 
   if (laboratory.isLoading) {
     return (
@@ -43,8 +153,7 @@ export function LaboratoryProfilePage() {
     );
   }
 
-  const { laboratory: lab, address, hours } = laboratory.data;
-  const hoursByDay = new Map(hours.map((row) => [row.day_of_week, row]));
+  const { laboratory: profile } = laboratory.data;
   const hasHours = hours.length > 0;
 
   return (
@@ -56,29 +165,53 @@ export function LaboratoryProfilePage() {
           </Link>
 
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-semibold tracking-tight text-ink-900">{lab.name}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight text-ink-900">{profile.name}</h1>
             <Badge tone="success">
               <ShieldCheck className="size-3.5" aria-hidden="true" />
               Verified
             </Badge>
-            {lab.nabl_accredited ? <Badge tone="info">NABL accredited</Badge> : null}
+            {profile.nabl_accredited ? <Badge tone="info">NABL accredited</Badge> : null}
           </div>
 
-          {address ? (
-            <p className="flex items-start gap-1.5 text-sm text-ink-600">
-              <MapPin className="mt-0.5 size-4 shrink-0 text-brand-700" aria-hidden="true" />
-              {[
-                address.line1,
-                address.line2,
-                address.locality,
-                address.city,
-                address.state,
-                address.pincode,
-              ]
-                .filter(Boolean)
-                .join(', ')}
-            </p>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-600">
+            {address ? (
+              <p className="flex items-start gap-1.5">
+                <MapPin className="mt-0.5 size-4 shrink-0 text-brand-700" aria-hidden="true" />
+                {[
+                  address.line1,
+                  address.line2,
+                  address.locality,
+                  address.city,
+                  address.state,
+                  address.pincode,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            ) : null}
+
+            {mapUrl ? (
+              <a
+                href={mapUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline-offset-4 hover:underline"
+              >
+                Open in Maps
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+              </a>
+            ) : null}
+
+            {profile.rating_count > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-ink-600">
+                <Star className="size-3.5 fill-warning-500 text-warning-500" aria-hidden="true" />
+                <span className="font-medium tabular-nums text-ink-800">
+                  {profile.rating_avg.toFixed(1)}
+                </span>
+                <span className="text-ink-500">({profile.rating_count} ratings)</span>
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -87,12 +220,215 @@ export function LaboratoryProfilePage() {
           <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
             <h2 className="text-base font-semibold text-ink-900">About</h2>
             <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-700">
-              {lab.description ?? 'This laboratory has not written a description yet.'}
+              {profile.description ?? 'This laboratory has not written a description yet.'}
             </p>
 
-            {lab.established_year ? (
-              <p className="mt-3 text-xs text-ink-500">Established {lab.established_year}</p>
+            {profile.established_year ? (
+              <p className="mt-3 text-xs text-ink-500">Established {profile.established_year}</p>
             ) : null}
+          </section>
+
+          <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-base font-semibold text-ink-900">Offered tests and prices</h2>
+              {offers.length > 0 ? (
+                <p className="text-xs text-ink-500">{offers.length} listed</p>
+              ) : null}
+            </div>
+
+            {catalogue.isLoading ? (
+              <Skeleton className="mt-3 h-40 w-full" />
+            ) : catalogue.isError ? (
+              <ErrorState
+                title="The price list could not load"
+                description="Retry to see this laboratory's published tests."
+                onRetry={() => void catalogue.refetch()}
+              />
+            ) : offers.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-600">
+                This laboratory has not published any available test prices yet.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
+                  <caption className="sr-only">
+                    Tests and published prices at {profile.name}
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-ink-200 text-xs uppercase tracking-wide text-ink-500">
+                      <th scope="col" className="py-2 pr-3 font-medium">
+                        Test
+                      </th>
+                      <th scope="col" className="py-2 pr-3 font-medium">
+                        Price
+                      </th>
+                      <th scope="col" className="py-2 pr-3 font-medium">
+                        Report
+                      </th>
+                      <th scope="col" className="py-2 font-medium">
+                        Home collection
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ink-100">
+                    {offers.map((offer) => (
+                      <tr key={offer.offer_id} className="align-top">
+                        <td className="py-3 pr-3">
+                          <Link
+                            to={`/tests/${offer.test_slug}`}
+                            className="font-medium text-ink-900 underline-offset-4 hover:underline"
+                          >
+                            {offer.test_name}
+                          </Link>
+                          <span className="mt-0.5 block text-xs text-ink-500">
+                            {offer.category_name}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-3">
+                          <span className="font-semibold tabular-nums text-ink-900">
+                            {formatPaise(offer.price_paise)}
+                          </span>
+                          {offer.list_price_paise && offer.list_price_paise > offer.price_paise ? (
+                            <del className="mt-0.5 block text-xs tabular-nums text-ink-500">
+                              {formatPaise(offer.list_price_paise)}
+                            </del>
+                          ) : null}
+                        </td>
+                        <td className="py-3 pr-3 text-ink-600">
+                          {offer.report_tat_hours ? `~${offer.report_tat_hours}h` : '—'}
+                        </td>
+                        <td className="py-3 text-ink-600">
+                          {offer.home_collection_available ? 'Available' : 'Walk-in only'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink-900">
+              <Package className="size-4 text-brand-700" aria-hidden="true" />
+              Packages
+            </h2>
+
+            {packages.isLoading ? (
+              <Skeleton className="mt-3 h-32 w-full" />
+            ) : packages.isError ? (
+              <ErrorState
+                title="Packages could not load"
+                description="Retry to see this laboratory's active packages."
+                onRetry={() => void packages.refetch()}
+              />
+            ) : (packages.data ?? []).length === 0 ? (
+              <p className="mt-2 text-sm text-ink-600">
+                This laboratory has not published any active packages.
+              </p>
+            ) : (
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                {(packages.data ?? []).map(({ package: pack, testIds }) => {
+                  const itemNames = testIds
+                    .map((testId) => catalogueById.get(testId)?.test_name)
+                    .filter((name): name is string => Boolean(name));
+                  const itemisedTotal = testIds.reduce(
+                    (sum, testId) => sum + (catalogueById.get(testId)?.price_paise ?? 0),
+                    0,
+                  );
+                  const savings =
+                    pack.list_price_paise && pack.list_price_paise > pack.price_paise
+                      ? pack.list_price_paise - pack.price_paise
+                      : null;
+
+                  return (
+                    <li
+                      key={pack.id}
+                      className="flex flex-col gap-2 rounded-lg border border-ink-200 p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-semibold text-ink-900">{pack.name}</h3>
+                        {savings ? <Badge tone="success">Save {formatPaise(savings)}</Badge> : null}
+                      </div>
+                      {pack.description ? (
+                        <p className="text-xs leading-relaxed text-ink-600">{pack.description}</p>
+                      ) : null}
+                      <p className="text-sm">
+                        <span className="font-semibold tabular-nums text-ink-900">
+                          {formatPaise(pack.price_paise)}
+                        </span>
+                        {pack.list_price_paise && pack.list_price_paise > pack.price_paise ? (
+                          <del className="ml-2 text-xs tabular-nums text-ink-500">
+                            {formatPaise(pack.list_price_paise)}
+                          </del>
+                        ) : null}
+                      </p>
+                      {itemNames.length > 0 ? (
+                        <p className="text-xs leading-relaxed text-ink-600">
+                          {itemNames.join(' · ')}
+                        </p>
+                      ) : null}
+                      {itemisedTotal > 0 ? (
+                        <p className="text-xs text-ink-500">
+                          Current itemised total {formatPaise(itemisedTotal)}
+                        </p>
+                      ) : null}
+                      <p className="mt-auto text-xs text-ink-500">
+                        {pack.home_collection_available
+                          ? 'Home collection available for this package.'
+                          : 'Walk-in only for this package.'}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
+            <h2 className="text-base font-semibold text-ink-900">Patient reviews</h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-600">
+              Reviews are not collected yet. LabScout will publish ratings only after a verified
+              review flow exists, so this profile does not show patient comments.
+            </p>
+          </section>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
+            <h2 className="text-base font-semibold text-ink-900">Contact</h2>
+            <ul className="mt-3 flex flex-col gap-2 text-sm">
+              <li>
+                <a
+                  href={`tel:${profile.phone}`}
+                  className="flex items-center gap-2 text-brand-700 underline-offset-4 hover:underline"
+                >
+                  <Phone className="size-4" aria-hidden="true" />
+                  {profile.phone}
+                </a>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${profile.email}`}
+                  className="flex items-center gap-2 break-all text-brand-700 underline-offset-4 hover:underline"
+                >
+                  <Mail className="size-4 shrink-0" aria-hidden="true" />
+                  {profile.email}
+                </a>
+              </li>
+              {profile.website ? (
+                <li>
+                  <a
+                    href={profile.website}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="break-all text-brand-700 underline-offset-4 hover:underline"
+                  >
+                    {profile.website}
+                  </a>
+                </li>
+              ) : null}
+            </ul>
           </section>
 
           <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
@@ -130,58 +466,23 @@ export function LaboratoryProfilePage() {
 
             <p className="mt-3 text-xs text-ink-500">Times are India Standard Time.</p>
           </section>
-        </div>
-
-        <div className="flex flex-col gap-4">
-          <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
-            <h2 className="text-base font-semibold text-ink-900">Contact</h2>
-            <ul className="mt-3 flex flex-col gap-2 text-sm">
-              <li>
-                <a
-                  href={`tel:${lab.phone}`}
-                  className="flex items-center gap-2 text-brand-700 underline-offset-4 hover:underline"
-                >
-                  <Phone className="size-4" aria-hidden="true" />
-                  {lab.phone}
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`mailto:${lab.email}`}
-                  className="flex items-center gap-2 break-all text-brand-700 underline-offset-4 hover:underline"
-                >
-                  <Mail className="size-4 shrink-0" aria-hidden="true" />
-                  {lab.email}
-                </a>
-              </li>
-              {lab.website ? (
-                <li>
-                  <a
-                    href={lab.website}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="break-all text-brand-700 underline-offset-4 hover:underline"
-                  >
-                    {lab.website}
-                  </a>
-                </li>
-              ) : null}
-            </ul>
-          </section>
 
           <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
-            <h2 className="text-base font-semibold text-ink-900">Home collection</h2>
-            {lab.home_collection_available ? (
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink-900">
+              <Truck className="size-4 text-brand-700" aria-hidden="true" />
+              Home collection
+            </h2>
+            {profile.home_collection_available ? (
               <div className="mt-2 flex flex-col gap-1 text-sm text-ink-700">
                 <p>This laboratory collects samples from patients&apos; homes.</p>
-                {lab.home_collection_fee_paise > 0 ? (
+                {profile.home_collection_fee_paise > 0 ? (
                   <p className="text-xs text-ink-500">
-                    Visit fee {formatPaise(lab.home_collection_fee_paise)}.
+                    Visit fee {formatPaise(profile.home_collection_fee_paise)}.
                   </p>
                 ) : null}
-                {lab.home_collection_radius_km ? (
+                {profile.home_collection_radius_km ? (
                   <p className="text-xs text-ink-500">
-                    Within {lab.home_collection_radius_km} km of the laboratory.
+                    Within {profile.home_collection_radius_km} km of the laboratory.
                   </p>
                 ) : null}
               </div>
@@ -192,9 +493,9 @@ export function LaboratoryProfilePage() {
             )}
           </section>
 
-          <p className="rounded-lg border border-ink-200 bg-ink-50 p-3 text-xs leading-relaxed text-ink-500">
-            Test catalogues and booking open in a later release. LabScout does not interpret reports
-            or provide medical advice.
+          <p className="rounded-lg border border-warning-100 bg-warning-50 p-3 text-xs leading-relaxed text-warning-800">
+            Booking requests are not open yet. Contact the laboratory directly using the details
+            above. LabScout does not interpret reports or provide medical advice.
           </p>
         </div>
       </div>

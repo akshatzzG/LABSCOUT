@@ -94,6 +94,8 @@ sequenceDiagram
 
 The view is `security_invoker`, so RLS on base tables applies. A `security definer` view here would silently bypass tenancy — explicitly forbidden (ADR-004).
 
+M5 adds two sibling RPCs (`search_test_summaries`, `search_laboratories`) with the same contract. Each returns the page plus `total_count`, so a page section makes one call and "show more" reuses the same query key with a larger offset — no fetch inside a card loop. The client never re-sorts or re-filters a result set it was given: the SQL `ORDER BY` is the order the user sees, which is what makes the paise-exact price gate testable. Filter objects live in `features/discovery/searchParams.ts` and round-trip through the URL so a comparison can be shared. Location is an explicit user action; without coordinates the RPC returns null distances and uses its stable price/name fallback (ADR-017).
+
 ### 4.2 Write (booking creation)
 
 ```mermaid
@@ -128,6 +130,7 @@ We deliberately avoid a custom Node API server for MVP.
 | Need | Mechanism | Rationale |
 |---|---|---|
 | Public catalog reads | PostgREST on `security_invoker` views | RLS is the filter; no duplicated authorization code |
+| Public search / comparison | `security invoker` RPCs over those views, one call per page section | RLS stays authoritative; no N+1, no client-side re-sorting (ADR-017) |
 | Own-data reads (bookings, notifications) | PostgREST on tables | RLS covers it; fewer moving parts |
 | Price-book and package writes | `SECURITY DEFINER` RPC (`bulk_upsert_lab_tests`, `save_test_package`, `delete_lab_test`) | Manager check, two-pass validation, whole-batch rollback, trigger audit (ADR-016) |
 | Multi-step / invariant-critical writes | Postgres RPC (`SECURITY DEFINER`) | Atomic, testable with pgTAP, no network round-trip races |
@@ -148,19 +151,19 @@ We deliberately avoid a custom Node API server for MVP.
 - **Styling:** Tailwind 4 with `@theme` tokens; no ad-hoc hex values in components.
 - **Accessibility:** Radix-based primitives behind our own `components/ui` wrappers (focus management, ARIA done once).
 - **Motion:** Framer Motion limited to route transitions and feedback; respects `prefers-reduced-motion`.
+- **SEO:** `usePageMeta` owns title, description, robots, canonical, Open Graph/Twitter tags and per-page JSON-LD. Canonical defaults to the pathname, never the query string; filtered result pages are `noindex`. `robots.txt` and `sitemap.xml` are static, with `npm run sitemap:generate` adding canonical test and verified laboratory URLs from anon-only reads (ADR-006, ADR-017).
 
 ### Route map
 
 ```
 /                          public home
 /about /how-it-works /contact /privacy /terms
-/labs                      directory (filters)
-/labs/:slug                lab profile
-/tests                     canonical test directory
-/tests/:slug               test detail + price comparison
-/search?q=&locality=&...    unified search results
+/laboratories              directory (server-side filters in the URL)
+/laboratories/:slug        lab profile: prices, packages, hours, contact
+/tests                     canonical test directory (query + category)
+/tests/:slug               test detail + price comparison (query, area, price, home, sort)
+/search?q=                 unified test + laboratory search
 /signin /signup /verify-email /forgot-password /reset-password /auth/callback
-/laboratories /laboratories/:slug
 /app/*                     patient portal (planned: patient role)
   dashboard, bookings, bookings/:id, profile, notifications
 /lab                       laboratory dashboard (guarded: signed in; membership per lab)
@@ -284,3 +287,4 @@ Full ADRs in `ADR.md`. Summary:
 | 014 | Account erasure is a `SECURITY DEFINER` RPC, not an Edge Function |
 | 015 | Uploads are evidence; the submission RPC trusts storage metadata, not the client |
 | 016 | Price-book and package writes are RPC-only; price audit is trigger-backed |
+| 017 | Public search lives in invoker-rights RPCs, one call per page section |

@@ -53,8 +53,59 @@ const routes: RouteObject[] = [
 
       { path: 'privacy', element: <PrivacyPage /> },
 
+      // Static trust pages. Kept lazy so the landing page bundle stays small.
+      {
+        path: 'how-it-works',
+        lazy: async () => {
+          const { HowItWorksPage } = await import('@/features/legal/HowItWorksPage');
+          return { Component: HowItWorksPage };
+        },
+      },
+      {
+        path: 'about',
+        lazy: async () => {
+          const { AboutPage } = await import('@/features/legal/AboutPage');
+          return { Component: AboutPage };
+        },
+      },
+      {
+        path: 'contact',
+        lazy: async () => {
+          const { ContactPage } = await import('@/features/legal/ContactPage');
+          return { Component: ContactPage };
+        },
+      },
+      {
+        path: 'terms',
+        lazy: async () => {
+          const { TermsPage } = await import('@/features/legal/TermsPage');
+          return { Component: TermsPage };
+        },
+      },
+
       // Public discovery. Only verified, non-archived laboratories are visible
       // to an anonymous session, and that rule lives in RLS rather than here.
+      {
+        path: 'search',
+        lazy: async () => {
+          const { SearchPage } = await import('@/features/discovery/pages/SearchPage');
+          return { Component: SearchPage };
+        },
+      },
+      {
+        path: 'tests',
+        lazy: async () => {
+          const { TestsPage } = await import('@/features/discovery/pages/TestsPage');
+          return { Component: TestsPage };
+        },
+      },
+      {
+        path: 'tests/:slug',
+        lazy: async () => {
+          const { TestDetailPage } = await import('@/features/discovery/pages/TestDetailPage');
+          return { Component: TestDetailPage };
+        },
+      },
       {
         path: 'laboratories',
         lazy: async () => {

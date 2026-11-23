@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+
+# Private application surfaces.
+Disallow: /account
+Disallow: /lab/
+Disallow: /admin/
+Disallow: /auth/
+Disallow: /signin
+Disallow: /signup
+Disallow: /verify-email
+Disallow: /forgot-password
+Disallow: /reset-password
+
+Sitemap: https://labscout.in/sitemap.xml

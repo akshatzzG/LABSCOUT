@@ -256,3 +256,26 @@ The obvious implementation is an Edge Function holding the service-role key and 
 
 ---
 
+## ADR-017 — Public search lives in invoker-rights RPCs, one call per page section
+
+**Status:** Accepted
+
+**Context.** Public discovery has to do four things at once: tolerate a misspelled test name, compare the same canonical test across laboratories down to the paise, hide anything a visitor is not allowed to see, and stay fast on a phone. Doing that in the browser would mean fetching whole tables and filtering them in JavaScript — expensive, and a magnet for an N+1 pattern where every card fires its own query. Doing it in a `SECURITY DEFINER` function would make RLS irrelevant and let a crafted payload reach an unverified laboratory's prices. PostGIS is not installed in the local Supabase image, so a geography column cannot be the MVP distance mechanism.
+
+**Decision.**
+- Three `security invoker` functions own the public surface: `search_test_summaries`, `search_test_offers` and `search_laboratories`. They read M4's `security_invoker` views, so RLS on the base tables remains the authority. No dynamic SQL: sort keys are compared in `CASE` expressions and every bound parameter is a typed argument.
+- Each function returns the page **and** `total_count`. A page section makes one RPC call, including "show more"; there is no query inside a render loop. Query keys include the full filter set, so TanStack Query caches each combination.
+- Search uses `pg_trgm` similarity plus `ILIKE` over name, short name and aliases. A typo such as `complet blood count` resolves to the canonical CBC row without a client-side fuzzy library.
+- Distances use a haversine expression over the primary address latitude/longitude, computed only when the visitor explicitly grants location. With no coordinates a `distance` sort falls back to the stable price/name order instead of pretending to know where the visitor is. Replacing this with `st_distance` is a later, local change to the same three functions, not a schema rewrite.
+- Canonical test summaries come only from tests with at least one verified, available offer. A deactivated canonical test or category, or an unverified/suspended/archived laboratory, cannot surface through the directory, the comparison table or the card aggregate. The M4 card view is replaced in this migration so its counts match the published price view.
+- The home page has no illustrative prices. Its search field navigates to the real test directory. Every public page sets its own meta tags and JSON-LD; filtered URLs canonicalise to the bare path unless a page explicitly opts into a query.
+
+**Consequences.**
+- The M5 gate is testable in SQL: the pgTAP suite asserts typo matching, paise-exact ordering and boundaries, the no-location fallback, and denial of draft/suspended offers — allow **and** deny, not one direction.
+- Adding a filter means changing three layers together: the function signature and `WHERE`, the TypeScript argument type/wrapper, and the URL parser/serializer. The pgTAP suite and `searchParams` round-trip tests are the guard rails.
+- `similarity > 0.25` is a starting threshold, not a tuned relevance model. Search quality must be rechecked against the real Indore catalogue before launch; the fallback is the canonical alias list, which is admin-curated.
+- Haversine is accurate enough for city-scale ordering but does not replace a routing service or PostGIS spatial index. The number of public offers in one city is small enough for a sequential scan; revisit if the scan exceeds the p95 target.
+- Filtered result pages are `noindex` and canonicalise to the bare path, so an unbounded query space cannot create duplicate indexed pages. Only stable test and laboratory profiles enter the sitemap generator.
+
+---
+

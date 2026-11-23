@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui';
+import { usePageMeta } from '@/lib/seo';
 
 import { CONSENT_VERSION } from '@/features/auth/schemas';
 
@@ -13,6 +14,14 @@ import { CONSENT_VERSION } from '@/features/auth/schemas';
  * omission to paper over.
  */
 export function PrivacyPage() {
+  usePageMeta({
+    title: 'Privacy Notice',
+    description:
+      'What LabScout collects, why, how long it is kept, and how to exercise your rights. Draft pending legal review.',
+    canonicalPath: '/privacy',
+    noindex: true,
+  });
+
   return (
     <div className="container-page max-w-3xl py-12">
       <Badge tone="warning">Draft pending legal review</Badge>

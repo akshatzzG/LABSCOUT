@@ -6,7 +6,7 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)** and **M4 (catalog, pricing & packages)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
+Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)**, **M4 (catalog, pricing & packages)** and **M5 (public discovery & price comparison)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
@@ -16,7 +16,8 @@ Milestone **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 
 | Auth UI (signup, verification, login, reset, account, deletion) | Implemented — **end-to-end flow unexecuted** |
 | Laboratory onboarding, verification queue, public laboratory pages | Implemented — **pgTAP and E2E unexecuted** |
 | Catalog, per-lab price book, packages, admin catalog | Implemented — UI and unit tests pass; **pgTAP and E2E unexecuted** |
-| Public discovery, booking, dashboards | Not started — milestones M5–M7 |
+| Public discovery: unified search, test directory, price comparison, lab profiles, SEO | Implemented — real data only; **pgTAP, E2E and Lighthouse unexecuted** |
+| Booking, dashboards, notifications, reviews | Not started — milestones M6–M7 |
 | Payments, reports, multi-city | Out of MVP scope |
 
 ## Documentation
@@ -53,6 +54,7 @@ Documented deviations from the suggested stack: no Axios (ADR-007), no custom No
 npm install
 cp .env.example .env.local          # then paste the local anon key from `supabase status`
 npm run dev                         # http://localhost:5173
+# Set VITE_SUPPORT_EMAIL before launch so /contact publishes a working address.
 ```
 
 Database (requires Docker to be running):
@@ -60,7 +62,7 @@ Database (requires Docker to be running):
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
 npm run db:reset                    # applies every migration in supabase/migrations
-npm run db:test                     # pgTAP: identity, account lifecycle, laboratory onboarding, catalog pricing, storage policies
+npm run db:test                     # pgTAP: identity, lifecycle, labs, catalog, storage, discovery search
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -81,11 +83,12 @@ Local URLs:
 npm run format:check     # Prettier
 npm run lint             # ESLint, zero warnings tolerated
 npm run typecheck        # app + node/config projects
-npm run test             # Vitest (148 tests)
+npm run test             # Vitest (166 tests)
 npm run build            # typecheck + production bundle
 npm run verify           # lint + test + build
+npm run sitemap:generate # add active test and verified lab URLs (anon key only)
 npm run e2e              # Playwright (requires `npx playwright install chromium`)
-E2E_SUPABASE=1 npm run e2e   # adds the auth + catalog flows; needs `npm run db:start`
+E2E_SUPABASE=1 npm run e2e   # adds auth + catalog + discovery flows; needs `npm run db:start`
 ```
 
 CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
@@ -94,16 +97,17 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 
 | Check | Result |
 |---|---|
-| Prettier | Pass |
+| Prettier | Pass on tracked source/config files (unrelated untracked workspace files are excluded) |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 148/148 passing across 19 files |
-| Production build | Pass — 233 KB gzip initial (react 100.7, supabase 59.2, data 35.0, app 28.3, CSS 10.1); M3/M4 routes are lazy chunks |
+| Vitest | 166/166 passing across 22 files |
+| Production build | Pass — 235 KB gzip initial (react 100.7, supabase 59.2, data 35.2, app 30.1, CSS 10.3), under the 250 KB budget; M3–M5 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
+| Lighthouse (M5 gate: ≥90 perf/a11y on search and profiles, mobile) | **Not run** — needs a running app and browser |
 
-Both outstanding checks are blocked by local tooling, not by known defects. Run them before starting M5:
+The outstanding checks are blocked by local tooling, not by known defects. Run them before M6:
 
 ```bash
 npx playwright install chromium && npm run e2e
@@ -117,9 +121,9 @@ E2E_SUPABASE=1 npm run e2e
 ```
 src/
   app/          router, providers, guards, layouts, error boundaries
-  features/     auth, labs, catalog, home, design-system (dev-only), + domain features as they land
+  features/     auth, labs, catalog, discovery, home, legal, design-system (dev-only)
   components/ui design system primitives
-  lib/          supabase client, env validation, errors, formatting, query client
+  lib/          supabase client, env validation, errors, formatting, money, SEO, query client
   shared/       database types (hand-written until `db:types` can run), constants, schemas
 supabase/
   migrations/   forward-only SQL migrations
@@ -145,7 +149,7 @@ docs/           architecture and product documentation
 - The per-lab price book and packages have `SELECT`-only grants. `bulk_upsert_lab_tests`, `delete_lab_test` and `save_test_package` are manager-checked definer RPCs; the bulk path validates every row before writing any, so one bad row rolls back the batch (ADR-016).
 - Composite foreign keys make a package containing another lab's test, or a test the lab does not offer, impossible at the storage layer.
 - Price-book and canonical-catalogue changes are audited by triggers with old → new values, so a future write path cannot change a price silently.
-- Public price and directory read models are `security_invoker` views, so RLS remains the only filter.
+- Public price and directory read models are `security_invoker` views, so RLS remains the only filter. The three public search RPCs are invoker-rights too: a crafted payload cannot reach a draft or suspended laboratory's prices (ADR-017).
 - Role checks in the router are navigation affordances only — every read and write is authorised again in Postgres.
 
 ## Contributing

@@ -52,6 +52,9 @@ export function PublicLayout() {
 
           <div className="flex items-center gap-2">
             <nav aria-label="Discover" className="hidden items-center gap-1 sm:flex">
+              <Link to="/tests" className={NAV_LINK}>
+                Tests
+              </Link>
               <Link to="/laboratories" className={NAV_LINK}>
                 Laboratories
               </Link>
@@ -93,6 +96,24 @@ export function PublicLayout() {
             )}
           </div>
         </div>
+
+        <nav
+          aria-label="Discover (mobile)"
+          className="container-page flex items-center gap-1 overflow-x-auto border-t border-ink-200/70 py-1.5 sm:hidden"
+        >
+          <Link to="/tests" className={NAV_LINK}>
+            Tests
+          </Link>
+          <Link to="/laboratories" className={NAV_LINK}>
+            Laboratories
+          </Link>
+          <Link to="/how-it-works" className={NAV_LINK}>
+            How it works
+          </Link>
+          <Link to="/lab" className={NAV_LINK}>
+            For laboratories
+          </Link>
+        </nav>
       </header>
 
       <VerifyEmailBanner />
@@ -102,17 +123,43 @@ export function PublicLayout() {
       </main>
 
       <footer className="border-t border-ink-200 bg-surface">
-        <div className="container-page flex flex-col gap-3 py-8 text-xs leading-relaxed text-ink-500 sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            © {new Date().getFullYear()} LabScout. Diagnostic tests are performed by partner
-            laboratories.
-          </p>
-          <nav aria-label="Legal" className="flex flex-wrap items-center gap-4">
+        <div className="container-page grid gap-6 py-8 text-xs leading-relaxed text-ink-500 sm:grid-cols-[1fr_auto] sm:items-start">
+          <div className="flex flex-col gap-1">
+            <p className="font-semibold text-ink-800">LabScout</p>
+            <p>
+              © {new Date().getFullYear()} LabScout. Diagnostic tests are performed by partner
+              laboratories.
+            </p>
+          </div>
+
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2 sm:justify-end">
+            <Link to="/tests" className="hover:text-ink-800">
+              Tests
+            </Link>
+            <Link to="/laboratories" className="hover:text-ink-800">
+              Laboratories
+            </Link>
+            <Link to="/how-it-works" className="hover:text-ink-800">
+              How it works
+            </Link>
+            <Link to="/about" className="hover:text-ink-800">
+              About
+            </Link>
+            <Link to="/contact" className="hover:text-ink-800">
+              Contact
+            </Link>
+            <Link to="/terms" className="hover:text-ink-800">
+              Terms
+            </Link>
             <Link to="/privacy" className="hover:text-ink-800">
               Privacy Notice
             </Link>
-            <p>LabScout does not provide medical advice or interpret reports.</p>
           </nav>
+
+          <p className="text-xs leading-relaxed text-ink-500 sm:col-span-2">
+            LabScout is an intermediary. We do not perform tests, interpret reports, or provide
+            medical advice. Booking requests are not open yet.
+          </p>
         </div>
       </footer>
     </div>

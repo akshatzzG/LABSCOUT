@@ -1,6 +1,9 @@
 import { CalendarCheck, GitCompareArrows, Search, ShieldCheck } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
 
 import { Badge, buttonClasses } from '@/components/ui';
+import { SearchField } from '@/features/discovery/components/SearchField';
+import { usePageMeta } from '@/lib/seo';
 
 const STEPS = [
   {
@@ -20,13 +23,48 @@ const STEPS = [
   },
 ] as const;
 
-const EXAMPLE_PRICES = [
-  { lab: 'Laboratory A', distance: '1.2 km', price: '₹450' },
-  { lab: 'Laboratory B', distance: '3.4 km', price: '₹520' },
-  { lab: 'Laboratory C', distance: '5.1 km', price: '₹610' },
+const EXAMPLE_QUERIES = [
+  { label: 'CBC', query: 'CBC' },
+  { label: 'Thyroid profile', query: 'Thyroid' },
+  { label: 'Vitamin D', query: 'Vitamin D' },
+  { label: 'HbA1c', query: 'HbA1c' },
 ] as const;
 
 export function HomePage() {
+  const navigate = useNavigate();
+
+  usePageMeta({
+    title: 'Compare diagnostic test prices in Indore',
+    description:
+      'Search standardized diagnostic tests, compare published prices from verified Indore laboratories, and see home-collection availability before you book.',
+    canonicalPath: '/',
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        name: 'LabScout',
+        url: `${window.location.origin}/`,
+        description:
+          'Diagnostic laboratory discovery and price comparison for Indore, Madhya Pradesh.',
+        areaServed: {
+          '@type': 'City',
+          name: 'Indore',
+        },
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: 'LabScout',
+        url: `${window.location.origin}/`,
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${window.location.origin}/search?q={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      },
+    ],
+  });
+
   return (
     <>
       <section className="border-b border-ink-200/70 bg-surface">
@@ -64,29 +102,44 @@ export function HomePage() {
           <div className="rounded-card border border-ink-200 bg-canvas p-5 shadow-card sm:p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-ink-900">CBC · Complete Blood Count</p>
+                <p className="text-sm font-semibold text-ink-900">Find a test, then compare</p>
                 <p className="mt-1 text-xs text-ink-500">
-                  Same standardized test, three laboratories
+                  Live prices from verified laboratories — no example data.
                 </p>
               </div>
-              <Badge tone="neutral">Illustrative</Badge>
+              <Badge tone="brand">Live prices</Badge>
             </div>
 
-            <ul className="mt-5 divide-y divide-ink-200">
-              {EXAMPLE_PRICES.map((row) => (
-                <li key={row.lab} className="flex items-center justify-between gap-4 py-3">
-                  <div>
-                    <p className="text-sm font-medium text-ink-800">{row.lab}</p>
-                    <p className="text-xs text-ink-500">{row.distance} away</p>
-                  </div>
-                  <p className="text-base font-semibold tabular-nums text-ink-900">{row.price}</p>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-5">
+              <SearchField
+                label="Search a diagnostic test"
+                placeholder="CBC, thyroid, vitamin D…"
+                hint="Spelling mistakes are tolerated."
+                onSubmit={(query) => {
+                  void navigate(query ? `/tests?q=${encodeURIComponent(query)}` : '/tests');
+                }}
+              />
+            </div>
+
+            <div className="mt-5 border-t border-ink-200 pt-4">
+              <p className="text-xs font-medium text-ink-500">Common searches</p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {EXAMPLE_QUERIES.map((item) => (
+                  <li key={item.label}>
+                    <Link
+                      to={`/tests?q=${encodeURIComponent(item.query)}`}
+                      className="inline-flex rounded-full border border-ink-200 bg-surface px-3 py-1 text-xs font-medium text-ink-700 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-800"
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
             <p className="mt-4 text-xs leading-relaxed text-ink-500">
-              Prices shown are examples, not real listings. Live prices come from each
-              laboratory&apos;s published catalogue.
+              Every price is published by a verified laboratory. LabScout does not perform tests or
+              interpret reports.
             </p>
           </div>
         </div>
@@ -162,8 +215,8 @@ export function HomePage() {
           </ul>
 
           <p className="text-xs leading-relaxed text-ink-500 lg:col-span-2">
-            Laboratory onboarding is not open yet. Accounts can be created, but the site does not
-            accept laboratory registrations or patient bookings until verification is available.
+            Laboratory onboarding is invitation-led during the private preview. Owners can create an
+            account and submit verification evidence; patient booking requests are not open yet.
           </p>
         </div>
       </section>

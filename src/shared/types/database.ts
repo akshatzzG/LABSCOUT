@@ -632,6 +632,23 @@ export type Database = {
         };
         Relationships: [];
       };
+      v_public_test_summaries: {
+        Row: {
+          diagnostic_test_id: string;
+          test_slug: string;
+          test_name: string;
+          short_name: string | null;
+          category_id: string;
+          category_name: string;
+          sample_type: string | null;
+          fasting_required: boolean;
+          report_tat_hours: number | null;
+          laboratory_count: number;
+          min_price_paise: number;
+          max_price_paise: number;
+        };
+        Relationships: [];
+      };
     };
     Functions: {
       health_check: {
@@ -708,6 +725,100 @@ export type Database = {
           report_tat_hours: number | null;
         }>;
       };
+      search_test_summaries: {
+        Args: {
+          p_query?: string | null;
+          p_category?: string | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          diagnostic_test_id: string;
+          test_slug: string;
+          test_name: string;
+          short_name: string | null;
+          category_id: string;
+          category_name: string;
+          sample_type: string | null;
+          fasting_required: boolean;
+          report_tat_hours: number | null;
+          laboratory_count: number;
+          min_price_paise: number;
+          max_price_paise: number;
+          total_count: number;
+        }>;
+      };
+      search_test_offers: {
+        Args: {
+          p_query?: string | null;
+          p_test?: string | null;
+          p_locality?: string | null;
+          p_min_price?: number | null;
+          p_max_price?: number | null;
+          p_home_collection?: boolean | null;
+          p_sort?: string;
+          p_lat?: number | null;
+          p_lng?: number | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          offer_id: string;
+          laboratory_id: string;
+          laboratory_slug: string;
+          laboratory_name: string;
+          rating_avg: number;
+          rating_count: number;
+          locality: string | null;
+          pincode: string | null;
+          latitude: number | null;
+          longitude: number | null;
+          diagnostic_test_id: string;
+          test_slug: string;
+          test_name: string;
+          short_name: string | null;
+          category_name: string;
+          price_paise: number;
+          list_price_paise: number | null;
+          home_collection_available: boolean;
+          report_tat_hours: number | null;
+          price_updated_at: string;
+          distance_km: number | null;
+          total_count: number;
+        }>;
+      };
+      search_laboratories: {
+        Args: {
+          p_query?: string | null;
+          p_locality?: string | null;
+          p_home_collection?: boolean | null;
+          p_sort?: string;
+          p_lat?: number | null;
+          p_lng?: number | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          id: string;
+          slug: string;
+          name: string;
+          description: string | null;
+          nabl_accredited: boolean;
+          home_collection_available: boolean;
+          home_collection_fee_paise: number;
+          rating_avg: number;
+          rating_count: number;
+          locality: string | null;
+          city: string | null;
+          pincode: string | null;
+          latitude: number | null;
+          longitude: number | null;
+          test_count: number;
+          min_price_paise: number | null;
+          distance_km: number | null;
+          total_count: number;
+        }>;
+      };
     };
     Enums: {
       app_role: 'patient' | 'lab_owner' | 'lab_staff' | 'admin';
@@ -753,8 +864,14 @@ export type PackageTest = Tables<'package_tests'>;
 
 export type PublicLabTest = Database['public']['Views']['v_public_lab_tests']['Row'];
 export type PublicLaboratoryCard = Database['public']['Views']['v_public_laboratory_cards']['Row'];
+export type PublicTestSummary = Database['public']['Views']['v_public_test_summaries']['Row'];
+export type TestSummarySearchResult =
+  Database['public']['Functions']['search_test_summaries']['Returns'][number];
 export type DiagnosticTestSearchResult =
   Database['public']['Functions']['search_diagnostic_tests']['Returns'][number];
+export type TestOffer = Database['public']['Functions']['search_test_offers']['Returns'][number];
+export type LaboratorySearchResult =
+  Database['public']['Functions']['search_laboratories']['Returns'][number];
 
 export type LabMemberRole = Database['public']['Enums']['lab_member_role'];
 export type LaboratoryStatus = Database['public']['Enums']['laboratory_status'];

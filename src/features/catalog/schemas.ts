@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { rupeesToPaise } from '@/lib/money';
+
 /**
  * Catalog and price-book validation.
  *
@@ -8,19 +10,7 @@ import { z } from 'zod';
  * that the database would have to guess about.
  */
 
-const PAISE_PER_RUPEE = 100;
-
-/** "450", "450.5", "450.50" → paise; anything else → null. */
-export function rupeesToPaise(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-  return Math.round(Number(trimmed) * PAISE_PER_RUPEE);
-}
-
-/** 45000 → "450.00" for an amount input. */
-export function paiseToRupeeInput(paise: number): string {
-  return (paise / 100).toFixed(2);
-}
+export { paiseToRupeeInput, rupeesToPaise } from '@/lib/money';
 
 const priceField = z
   .string()

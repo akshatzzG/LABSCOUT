@@ -29,6 +29,11 @@ const envSchema = z.object({
     .string()
     .min(20, 'must be a Supabase anon key (JWT), not a placeholder'),
   VITE_APP_ENV: z.enum(['local', 'staging', 'production']).default('local'),
+  /**
+   * Public support address. Optional because the local stack has no mailbox;
+   * the contact page says so rather than inventing an address that bounces.
+   */
+  VITE_SUPPORT_EMAIL: z.email().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
