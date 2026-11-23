@@ -6,7 +6,7 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)**, **M4 (catalog, pricing & packages)** and **M5 (public discovery & price comparison)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
+Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)**, **M4 (catalog, pricing & packages)**, **M5 (public discovery & price comparison)** and **M6 (booking engine)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
@@ -17,7 +17,8 @@ Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2
 | Laboratory onboarding, verification queue, public laboratory pages | Implemented — **pgTAP and E2E unexecuted** |
 | Catalog, per-lab price book, packages, admin catalog | Implemented — UI and unit tests pass; **pgTAP and E2E unexecuted** |
 | Public discovery: unified search, test directory, price comparison, lab profiles, SEO | Implemented — real data only; **pgTAP, E2E and Lighthouse unexecuted** |
-| Booking, dashboards, notifications, reviews | Not started — milestones M6–M7 |
+| Booking engine, status history, transactional notification outbox | Implemented — **pgTAP and E2E unexecuted**; payment collection is out of scope |
+| Dashboards, notification centre, reviews, complaints, staff management | Not started — milestone M7 |
 | Payments, reports, multi-city | Out of MVP scope |
 
 ## Documentation
@@ -62,7 +63,7 @@ Database (requires Docker to be running):
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
 npm run db:reset                    # applies every migration in supabase/migrations
-npm run db:test                     # pgTAP: identity, lifecycle, labs, catalog, storage, discovery search
+npm run db:test                     # pgTAP: identity, lifecycle, labs, catalog, storage, search, bookings
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -77,18 +78,20 @@ Local URLs:
 
 `.env.local` ships with the well-known Supabase CLI demo anon key so the app boots before the stack is started. That key is **public** and only works against a local stack.
 
+The seed creates three throwaway local accounts: `owner@labscout.test` / `labscout-owner-2026`, `admin@labscout.test` / `labscout-admin-2026`, and `patient@labscout.test` / `labscout-patient-2026`. The draft laboratory's ₹100 CBC offer is deliberately present in the seed and must never appear in public search, prices, packages or bookings.
+
 ## Quality gates
 
 ```bash
 npm run format:check     # Prettier
 npm run lint             # ESLint, zero warnings tolerated
 npm run typecheck        # app + node/config projects
-npm run test             # Vitest (166 tests)
+npm run test             # Vitest (177 tests)
 npm run build            # typecheck + production bundle
 npm run verify           # lint + test + build
 npm run sitemap:generate # add active test and verified lab URLs (anon key only)
 npm run e2e              # Playwright (requires `npx playwright install chromium`)
-E2E_SUPABASE=1 npm run e2e   # adds auth + catalog + discovery flows; needs `npm run db:start`
+E2E_SUPABASE=1 npm run e2e   # adds auth + catalog + discovery + booking flows; needs `npm run db:start`
 ```
 
 CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
@@ -100,14 +103,14 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass on tracked source/config files (unrelated untracked workspace files are excluded) |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 166/166 passing across 22 files |
-| Production build | Pass — 235 KB gzip initial (react 100.7, supabase 59.2, data 35.2, app 30.1, CSS 10.3), under the 250 KB budget; M3–M5 routes are lazy chunks |
+| Vitest | 177/177 passing across 24 files |
+| Production build | Pass — 225.6 KB gzip initial JS (react 100.7, supabase 59.2, data 35.2, app 30.4; CSS 10.3), under the 250 KB budget; M3–M6 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
 | Lighthouse (M5 gate: ≥90 perf/a11y on search and profiles, mobile) | **Not run** — needs a running app and browser |
 
-The outstanding checks are blocked by local tooling, not by known defects. Run them before M6:
+The outstanding checks are blocked by local tooling, not by known defects. Run them before M7:
 
 ```bash
 npx playwright install chromium && npm run e2e
@@ -121,12 +124,13 @@ E2E_SUPABASE=1 npm run e2e
 ```
 src/
   app/          router, providers, guards, layouts, error boundaries
-  features/     auth, labs, catalog, discovery, home, legal, design-system (dev-only)
+  features/     auth, labs, catalog, discovery, bookings, home, legal, design-system (dev-only)
   components/ui design system primitives
   lib/          supabase client, env validation, errors, formatting, money, SEO, query client
   shared/       database types (hand-written until `db:types` can run), constants, schemas
 supabase/
   migrations/   forward-only SQL migrations
+  functions/    service-role Edge Functions (notification-outbox-drain)
   tests/        pgTAP suites
 e2e/            Playwright specs
 docs/           architecture and product documentation

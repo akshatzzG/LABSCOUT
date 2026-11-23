@@ -68,7 +68,7 @@ flowchart LR
 | Domain contracts | `src/features/*/schemas`, `src/shared/schemas` | Zod schemas shared by forms *and* RPC payload validation |
 | Data access | `src/lib/supabase.ts` + `features/*/api/*.ts` | The only place that talks to Supabase |
 | Persistence & policy | `supabase/migrations` | Schema, constraints, indexes, RLS, RPCs, triggers |
-| Privileged integration | `supabase/functions` | Email outbox and admin-only bulk jobs (none deployed yet) |
+| Privileged integration | `supabase/functions` | `notification-outbox-drain` (service-role-only email delivery); admin bulk jobs remain unbuilt |
 
 Dependency direction is strictly downward. A component importing from `api/` is a code smell; a hook importing from `components/` is a bug.
 
@@ -135,7 +135,7 @@ We deliberately avoid a custom Node API server for MVP.
 | Price-book and package writes | `SECURITY DEFINER` RPC (`bulk_upsert_lab_tests`, `save_test_package`, `delete_lab_test`) | Manager check, two-pass validation, whole-batch rollback, trigger audit (ADR-016) |
 | Multi-step / invariant-critical writes | Postgres RPC (`SECURITY DEFINER`) | Atomic, testable with pgTAP, no network round-trip races |
 | Admin bulk operations | RPC + Edge Function for long jobs | RPC for transactional core, function for orchestration/exports |
-| Email delivery | Edge Function draining `notification_outbox` | Retries, secrets, provider isolation |
+| Email delivery | `notification-outbox-drain` Edge Function claiming `notification_outbox` via service-role RPCs | Retries, secrets, provider isolation; `verify_jwt` plus an explicit role check |
 | Account deletion | `delete_my_account()` RPC | Anonymises, bans and revokes sessions inside Postgres; no service-role secret in the request path (ADR-014) |
 
 **Why not Axios?** `supabase-js` already provides typed transport, auth header management, and Realtime. Adding Axios would mean re-implementing token refresh and error shapes for no benefit. Documented deviation from the suggested stack (ADR-007). Axios may return only if we add a third-party REST integration.
@@ -164,12 +164,14 @@ We deliberately avoid a custom Node API server for MVP.
 /tests/:slug               test detail + price comparison (query, area, price, home, sort)
 /search?q=                 unified test + laboratory search
 /signin /signup /verify-email /forgot-password /reset-password /auth/callback
-/app/*                     patient portal (planned: patient role)
-  dashboard, bookings, bookings/:id, profile, notifications
+/book/:labId               booking wizard (auth required; items → details → review)
+/bookings                  patient booking requests (auth required)
+/bookings/:bookingId       booking detail, price snapshot, status timeline, cancel
 /lab                       laboratory dashboard (guarded: signed in; membership per lab)
 /lab/new                   create a draft
 /lab/:labId/*              console (guarded: active lab membership)
-  overview, profile, operations, verification, tests (prices), packages, staff, bookings follow
+  overview, profile, operations, verification, tests (prices), packages; staff follows
+/lab/:labId/bookings       lab inbox: confirm, reject, complete, cancel
 /admin/*                   admin console (guarded: admin role; aal2 assertion deferred to M7)
   verifications, verifications/:id, labs, catalog; users, bookings, complaints, audit follow
 ```
@@ -238,10 +240,10 @@ labscout/
 │  │  ├─ legal/             privacy notice
 │  │  ├─ design-system/     dev-only surface, excluded from production builds
 │  │  ├─ catalog/           canonical search, price grid, packages, admin catalogue CRUD
-│  │  ├─ search/            planned: unified search + comparison
-│  │  ├─ bookings/          planned: patient booking flow + detail
+│  │  ├─ search/            unified search (pages live under discovery/)
+│  │  ├─ bookings/          schemas, api, hooks, status badge, patient + lab pages
 │  │  ├─ reviews/           planned
-│  │  ├─ notifications/     planned
+│  │  ├─ notifications/     planned (tables + outbox already shipped in M6)
 │  │  └─ complaints/        planned
 │  ├─ components/
 │  │  ├─ ui/                button, input, textarea, select, dialog, badge, toast…
@@ -252,10 +254,10 @@ labscout/
 │  ├─ test/                 Vitest setup
 │  └─ main.tsx
 ├─ supabase/
-│  ├─ migrations/           <timestamp>_init.sql, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage, _catalog
-│  ├─ functions/            planned: send-notifications, admin bulk jobs
-│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding, catalog_pricing
-│  ├─ seed.sql              local only (demo owner + admin + canonical catalogue)
+│  ├─ migrations/           _init, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage, _catalog, _search, _bookings
+│  ├─ functions/            notification-outbox-drain (service role + Resend)
+│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding, catalog_pricing, discovery_search, bookings
+│  ├─ seed.sql              local only (demo owner + admin + patient + canonical catalogue)
 │  └─ config.toml
 ├─ e2e/                     Playwright specs + fixtures
 ├─ docs/                    this documentation set
@@ -288,3 +290,4 @@ Full ADRs in `ADR.md`. Summary:
 | 015 | Uploads are evidence; the submission RPC trusts storage metadata, not the client |
 | 016 | Price-book and package writes are RPC-only; price audit is trigger-backed |
 | 017 | Public search lives in invoker-rights RPCs, one call per page section |
+| 018 | Booking slots come from lab hours in Asia/Kolkata; SLA/cutoff live in public app settings |

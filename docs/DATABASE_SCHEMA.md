@@ -583,6 +583,8 @@ create index outbox_pending_idx on public.notification_outbox (scheduled_at)
 
 No policy grants `authenticated` access to the outbox — it is service-role only. Realtime is enabled on `notifications` with a filter on `user_id=eq.{uid}` (Realtime respects RLS for Postgres changes).
 
+M6 moved these two tables forward from the old engagement migration because every booking transition enqueues notifications atomically. The drain path is `private.claim_outbox()` → public service-role wrappers (`claim_notification_outbox`, `mark_notification_outbox_sent`, `mark_notification_outbox_failed`) → the `notification-outbox-drain` Edge Function. `verify_jwt = true` and an explicit check of the service-role `Authorization` header run before any claim, so an anon-key request cannot drain the queue even if PostgREST exposes `public`. The function uses Resend and retries with backoff after five attempts move a row to `dead`.
+
 ### 4.15 `complaints`
 
 ```sql
@@ -688,12 +690,18 @@ Enforcement lives in `public.transition_booking(uuid, booking_status, text)`:
 
 Terminal states are immutable: the matrix has no outgoing edges, and a trigger rejects any direct status write that is not part of a sanctioned RPC (`set_config('labscout.transition', ...)` guard).
 
+`app_settings.booking` holds the platform rules (`sla_hours=24`, `cutoff_hours=4`) and is anonymously readable. Dates and slots are interpreted in Asia/Kolkata while stored as `timestamptz`; a slot is one hour long and must fit wholly inside the lab's `lab_operating_hours` window. Home collection additionally needs a geocoded primary address, an address inside the configured radius and available daily capacity. All of this is rechecked inside `create_booking`, never trusted from the form.
+
 ## 6. RPC contracts
 
 | RPC | Security | Purpose |
 |---|---|---|
 | `create_booking(payload jsonb)` | definer | Validate + price + insert booking/items/history/notifications atomically |
 | `transition_booking(booking_id uuid, next booking_status, reason text)` | definer | State machine + authorization + history |
+| `expire_stale_bookings()` | definer, service role | Pending older than `sla_hours` → `expired`; called by `pg_cron` or an external scheduler |
+| `claim_notification_outbox(limit integer)` | definer, service role | Atomically claim pending/failed rows for the drain function |
+| `mark_notification_outbox_sent(id bigint, provider_id text)` | definer, service role | Mark a claimed row sent |
+| `mark_notification_outbox_failed(id bigint, error text)` | definer, service role | Mark a claimed row failed/dead with backoff |
 | `bulk_upsert_lab_tests(lab_id uuid, items jsonb)` | definer | Manager-only, all-or-nothing price-book upsert: pass 1 validates every row (at most 500), pass 2 writes |
 | `delete_lab_test(lab_id uuid, offer_id uuid)` | definer | Manager-only removal; refuses a test referenced by a package |
 | `save_test_package(lab_id uuid, package_id uuid, payload jsonb)` | definer | Manager-only atomic replacement of a package and its item set |
@@ -952,8 +960,8 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 | `20261118090500_lab_documents_storage` | Private `lab-documents` bucket, insert/select/delete policies, no update policy |
 | `20261118090600_catalog` | Categories, tests, lab tests, packages, package tests, audit triggers, price-book/package/merge RPCs, canonical search, public views, RLS |
 | `20261118090650_search` | M5: test summary view, replacement lab card view, three public search RPCs, grants |
-| `20261118090700_bookings` | Bookings, items, history, state machine, `create_booking`, `transition_booking`, RLS |
-| `20261118090800_engagement` | Reviews, notifications, outbox, complaints, jobs |
+| `20261118090700_bookings` | M6: `app_settings`, notifications + outbox, bookings/items/history, state machine, `create_booking`, `transition_booking`, outbox claim/mark RPCs, RLS, optional `pg_cron` sweep |
+| `20261118090800_engagement` | M7: reviews, complaints, notification centre and remaining jobs |
 | `20261118091000_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.

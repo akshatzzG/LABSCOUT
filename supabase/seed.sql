@@ -4,8 +4,9 @@
 -- be exercised (and `e2e/labs.spec.ts` can run) without hand-writing SQL after
 -- every `db reset`:
 --
---   owner@labscout.test  / labscout-owner-2026   (lab_owner)
---   admin@labscout.test  / labscout-admin-2026   (admin)
+--   owner@labscout.test   / labscout-owner-2026    (lab_owner)
+--   admin@labscout.test   / labscout-admin-2026    (admin)
+--   patient@labscout.test / labscout-patient-2026  (patient)
 --
 -- These are throwaway local credentials. The seed never runs against a hosted
 -- project, and nothing in the application depends on these rows existing.
@@ -55,8 +56,10 @@ do $$
 declare
   v_owner constant uuid := 'aaaaaaaa-0000-4000-8000-000000000001';
   v_admin constant uuid := 'bbbbbbbb-0000-4000-8000-000000000001';
+  v_patient constant uuid := 'cccccccc-0000-4000-8000-000000000001';
   v_owner_email constant text := 'owner@labscout.test';
   v_admin_email constant text := 'admin@labscout.test';
+  v_patient_email constant text := 'patient@labscout.test';
 begin
   insert into auth.users (
     id, instance_id, aud, role, email, encrypted_password,
@@ -95,6 +98,22 @@ begin
         'consent_version', '2026-01'
       ),
       now(), now()
+    ),
+    (
+      v_patient,
+      '00000000-0000-0000-0000-000000000000',
+      'authenticated',
+      'authenticated',
+      v_patient_email,
+      extensions.crypt('labscout-patient-2026', extensions.gen_salt('bf')),
+      now(), '', '', '', '',
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      jsonb_build_object(
+        'full_name', 'Demo Patient',
+        'phone', '+919876500030',
+        'consent_version', '2026-01'
+      ),
+      now(), now()
     )
   on conflict (id) do nothing;
 
@@ -115,6 +134,14 @@ begin
       v_admin,
       v_admin,
       jsonb_build_object('sub', v_admin::text, 'email', v_admin_email),
+      'email',
+      now(), now(), now()
+    ),
+    (
+      gen_random_uuid(),
+      v_patient,
+      v_patient,
+      jsonb_build_object('sub', v_patient::text, 'email', v_patient_email),
       'email',
       now(), now(), now()
     )

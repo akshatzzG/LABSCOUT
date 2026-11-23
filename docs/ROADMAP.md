@@ -125,7 +125,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 - Patient-facing test detail and comparison pages: M5, where search and discovery live. The RPC and read model they will use are already in place.
 - Distance sort and PostGIS geography: M5.
 - Category icons and laboratory logo upload: M7, with the storage and image work.
-- Telling patients that a price changed on a saved offer: M6, with notifications. Bookings snapshot their own price, so existing bookings are unaffected.
+- Telling patients that a price changed on a saved offer: M7, when the notification centre ships. Booking-status notifications ship in M6, and bookings snapshot their own price, so existing bookings are unaffected.
 
 **Gate:** 50-row bulk update succeeds atomically; one invalid row rolls back everything. A package containing a non-offered test is rejected by the database. A price change is audited with old→new.
 
@@ -161,17 +161,27 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ## M6 — Booking engine
 
-**Build**
-- Booking flow: select items → walk-in/home collection → date/slot → contact/address → review → submit.
-- `create_booking` RPC with all validation, idempotency, price snapshot, capacity checks.
-- Lab inbox: pending/confirmed tabs, confirm/reject/cancel/complete/no-show with reasons.
-- Patient booking list + detail with timeline, cancel action gated by policy window.
-- `transition_booking` with locking and matrix; `expire_stale_bookings` cron.
-- Notification records + outbox drain Edge Function (email: created, confirmed, rejected, cancelled, completed).
+**Built**
+- `20261118090700_bookings`: `app_settings.booking` (`sla_hours=24`, `cutoff_hours=4`), `notifications`, `notification_outbox`, bookings/items/status history, guarded state transitions, service-role outbox RPCs, RLS and an optional `pg_cron` sweep. Reviews and complaints stay in M7 because their tables do not exist yet.
+- `create_booking(payload jsonb)`: verified email + lab, `(patient_id, client_request_id)` idempotency, prices recomputed from the database (client amounts ignored), hourly slots inside lab-defined operating windows, home-collection radius and daily capacity checks, immutable item snapshots, and an atomic notification/outbox enqueue.
+- `transition_booking(uuid, status, reason)` with `SELECT … FOR UPDATE`, a static transition matrix, authorization from lab membership or patient ownership, and append-only history. Direct `UPDATE bookings SET status` is rejected by a trigger.
+- Patient UI: `/book/:labId` three-step wizard (items → details → review), `/bookings`, and `/bookings/:bookingId` with localised status history and cutoff-gated cancellation.
+- Lab console: `/lab/:labId/bookings` inbox with confirm/reject/complete/cancel; reject and lab cancel require a reason of at least 10 characters.
+- Discovery CTAs: "Book this test" on the comparison table and test detail, "Book"/"Book package" on the laboratory profile. The M5 "booking is not open" notices are gone.
+- `notification-outbox-drain` Edge Function: `verify_jwt = true`, explicit service-role Authorization check, `claim_notification_outbox()` + mark-sent/mark-failed RPCs, Resend delivery, retry with backoff and dead-lettering. No provider key is visible to the browser.
+- Seed adds a throwaway patient identity (`patient@labscout.test` / `labscout-patient-2026`) alongside owner/admin. The draft lab's ₹100 CBC offer stays invisible to search, prices, packages and bookings.
+
+**Deferred**
+- Payment collection and monetisation (open decisions D1/D2). The UI says plainly that LabScout does not collect payment; `payment_mode` is `pay_at_lab`.
+- The exact cancellation window wording (open decision D3) and catalogue ownership (D6). The configured 4-hour cutoff is enforced by the RPC.
+- `expire_stale_bookings()` is scheduled by `pg_cron` where the extension is available; otherwise an external scheduler must call the same service-role RPC every 15 minutes.
+- Reviews, complaints and the Realtime notification centre: M7. Lighthouse measurement still needs a running app and browser.
 
 **Gate:** pgTAP + Playwright: full happy path; illegal transition rejected; two concurrent confirms → one succeeds; duplicate submit → one booking; manipulated price ignored; home collection outside radius rejected; pending booking expires; cancel after cutoff blocked.
 
-**Risks:** Slot semantics ambiguity (fixed slots vs windows) — resolved as lab-defined operating windows with hourly slots in MVP; timezone handling (Asia/Kolkata everywhere, `timestamptz` storage).
+**Status:** migration, `supabase/tests/bookings.test.sql` (49 assertions), `e2e/bookings.spec.ts`, UI, 11 new unit assertions and seed fixtures are written. `npm run verify` is green: 177 tests across 24 files, ~225.6 KB gzip initial JS (≤250 KB budget). **The pgTAP suite and E2E flows have not been executed** (no Docker, no Playwright browsers); the SQL was checked structurally with a static block-balance pass only.
+
+**Risks:** Slot semantics ambiguity (fixed slots vs windows) — resolved as lab-defined operating windows with hourly slots in MVP; timezone handling (Asia/Kolkata everywhere, `timestamptz` storage). Email delivery remains at-least-once, so payloads carry ids and never mutable state. A suspended laboratory cannot receive bookings because `create_booking` rechecks status inside the RPC.
 
 ---
 

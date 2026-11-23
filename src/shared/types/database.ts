@@ -584,6 +584,178 @@ export type Database = {
         };
         Relationships: [];
       };
+      app_settings: {
+        Row: {
+          key: string;
+          value: Json;
+          is_public: boolean;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          value: Json;
+          is_public?: boolean;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          value?: Json;
+          is_public?: boolean;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          type: string;
+          title: string;
+          body: string;
+          data: Json;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          type: string;
+          title: string;
+          body: string;
+          data?: Json;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          type?: string;
+          title?: string;
+          body?: string;
+          data?: Json;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      notification_outbox: {
+        Row: {
+          id: number;
+          notification_id: string | null;
+          channel: Database['public']['Enums']['notification_channel'];
+          recipient: string;
+          subject: string | null;
+          payload: Json;
+          status: Database['public']['Enums']['outbox_status'];
+          attempts: number;
+          last_error: string | null;
+          scheduled_at: string;
+          sent_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: never;
+          notification_id?: string | null;
+          channel: Database['public']['Enums']['notification_channel'];
+          recipient: string;
+          subject?: string | null;
+          payload?: Json;
+          status?: Database['public']['Enums']['outbox_status'];
+          attempts?: number;
+          last_error?: string | null;
+          scheduled_at?: string;
+          sent_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: never;
+          notification_id?: string | null;
+          channel?: Database['public']['Enums']['notification_channel'];
+          recipient?: string;
+          subject?: string | null;
+          payload?: Json;
+          status?: Database['public']['Enums']['outbox_status'];
+          attempts?: number;
+          last_error?: string | null;
+          scheduled_at?: string;
+          sent_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      bookings: {
+        Row: {
+          id: string;
+          booking_number: string;
+          patient_id: string;
+          laboratory_id: string;
+          status: Database['public']['Enums']['booking_status'];
+          collection_type: Database['public']['Enums']['collection_type'];
+          scheduled_date: string;
+          scheduled_slot: string;
+          patient_name: string;
+          patient_phone: string;
+          patient_email: string | null;
+          address_line: string | null;
+          address_locality: string | null;
+          address_city: string | null;
+          address_pincode: string | null;
+          address_latitude: number | null;
+          address_longitude: number | null;
+          notes: string | null;
+          subtotal_paise: number;
+          discount_paise: number;
+          home_collection_fee_paise: number;
+          total_paise: number;
+          payment_mode: string;
+          payment_status: Database['public']['Enums']['payment_status'];
+          client_request_id: string;
+          cancellation_reason: string | null;
+          cancelled_by: string | null;
+          created_at: string;
+          updated_at: string;
+          confirmed_at: string | null;
+          completed_at: string | null;
+          closed_at: string | null;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      booking_items: {
+        Row: {
+          id: string;
+          booking_id: string;
+          item_type: Database['public']['Enums']['item_type'];
+          diagnostic_test_id: string | null;
+          package_id: string | null;
+          name_snapshot: string;
+          unit_price_paise: number;
+          quantity: number;
+          line_total_paise: number;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      booking_status_history: {
+        Row: {
+          id: number;
+          booking_id: string;
+          from_status: Database['public']['Enums']['booking_status'] | null;
+          to_status: Database['public']['Enums']['booking_status'];
+          actor_id: string | null;
+          actor_kind: 'patient' | 'lab_member' | 'admin' | 'system';
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
     };
     Views: {
       v_public_lab_tests: {
@@ -819,6 +991,28 @@ export type Database = {
           total_count: number;
         }>;
       };
+      create_booking: {
+        Args: { p_payload: Json };
+        Returns: {
+          booking_id: string;
+          booking_number: string;
+          total_paise: number;
+          duplicate: boolean;
+        };
+      };
+      transition_booking: {
+        Args: {
+          p_booking_id: string;
+          p_next: Database['public']['Enums']['booking_status'];
+          p_reason?: string | null;
+        };
+        Returns: {
+          booking_id: string;
+          booking_number: string;
+          status: Database['public']['Enums']['booking_status'];
+          actor_kind: string;
+        };
+      };
     };
     Enums: {
       app_role: 'patient' | 'lab_owner' | 'lab_staff' | 'admin';
@@ -834,6 +1028,19 @@ export type Database = {
         | 'owner_id_proof'
         | 'lab_license'
         | 'other';
+      booking_status:
+        | 'pending'
+        | 'confirmed'
+        | 'completed'
+        | 'rejected'
+        | 'cancelled'
+        | 'no_show'
+        | 'expired';
+      collection_type: 'walk_in' | 'home_collection';
+      payment_status: 'unpaid' | 'paid' | 'refunded' | 'waived';
+      item_type: 'test' | 'package';
+      notification_channel: 'in_app' | 'email';
+      outbox_status: 'pending' | 'processing' | 'sent' | 'failed' | 'dead';
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -877,3 +1084,15 @@ export type LabMemberRole = Database['public']['Enums']['lab_member_role'];
 export type LaboratoryStatus = Database['public']['Enums']['laboratory_status'];
 export type VerificationStatus = Database['public']['Enums']['verification_status'];
 export type DocumentType = Database['public']['Enums']['document_type'];
+
+export type Booking = Tables<'bookings'>;
+export type BookingItem = Tables<'booking_items'>;
+export type BookingStatusHistory = Tables<'booking_status_history'>;
+export type Notification = Tables<'notifications'>;
+export type NotificationOutbox = Tables<'notification_outbox'>;
+export type BookingStatus = Database['public']['Enums']['booking_status'];
+export type CollectionType = Database['public']['Enums']['collection_type'];
+export type ItemType = Database['public']['Enums']['item_type'];
+export type CreateBookingResult = Database['public']['Functions']['create_booking']['Returns'];
+export type TransitionBookingResult =
+  Database['public']['Functions']['transition_booking']['Returns'];

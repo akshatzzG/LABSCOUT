@@ -1,7 +1,7 @@
-import { BadgeCheck, Clock, MapPin, Star, Truck } from 'lucide-react';
+import { BadgeCheck, CalendarPlus, Clock, MapPin, Star, Truck } from 'lucide-react';
 import { Link } from 'react-router';
 
-import { Badge } from '@/components/ui';
+import { Badge, ButtonLink } from '@/components/ui';
 import { formatDistance, formatPaise } from '@/lib/format';
 import type { TestOffer } from '@/shared/types/database';
 
@@ -144,14 +144,23 @@ export function OfferTable({ testName, offers, showDistance }: OfferTableProps) 
                     <span className="text-xs text-ink-500">Walk-in only</span>
                   )}
                 </td>
-                <td className="px-4 py-4 text-right">
-                  <Link
-                    to={`/laboratories/${offer.laboratory_slug}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-ink-200 px-3 py-2 text-xs font-medium text-ink-800 transition-colors hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
-                  >
-                    <BadgeCheck className="size-3.5 text-brand-700" aria-hidden="true" />
-                    View laboratory
-                  </Link>
+                <td className="px-4 py-4">
+                  <div className="flex flex-col items-end gap-2">
+                    <ButtonLink
+                      to={`/book/${offer.laboratory_id}?test=${encodeURIComponent(offer.diagnostic_test_id)}`}
+                      size="sm"
+                    >
+                      <CalendarPlus className="size-3.5" aria-hidden="true" />
+                      Book this test
+                    </ButtonLink>
+                    <Link
+                      to={`/laboratories/${offer.laboratory_slug}`}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-ink-600 underline-offset-4 hover:underline"
+                    >
+                      <BadgeCheck className="size-3.5 text-brand-700" aria-hidden="true" />
+                      View laboratory
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -200,12 +209,21 @@ export function OfferTable({ testName, offers, showDistance }: OfferTableProps) 
               </div>
             </dl>
 
-            <Link
-              to={`/laboratories/${offer.laboratory_slug}`}
-              className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
-            >
-              View laboratory
-            </Link>
+            <div className="flex flex-wrap items-center gap-4">
+              <ButtonLink
+                to={`/book/${offer.laboratory_id}?test=${encodeURIComponent(offer.diagnostic_test_id)}`}
+                size="sm"
+              >
+                <CalendarPlus className="size-3.5" aria-hidden="true" />
+                Book this test
+              </ButtonLink>
+              <Link
+                to={`/laboratories/${offer.laboratory_slug}`}
+                className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline"
+              >
+                View laboratory
+              </Link>
+            </div>
           </li>
         ))}
       </ul>

@@ -126,6 +126,28 @@ const routes: RouteObject[] = [
         element: <RequireAuth />,
         children: [
           {
+            path: 'book/:labId',
+            lazy: async () => {
+              const { BookTestPage } = await import('@/features/bookings/pages/BookTestPage');
+              return { Component: BookTestPage };
+            },
+          },
+          {
+            path: 'bookings',
+            lazy: async () => {
+              const { MyBookingsPage } = await import('@/features/bookings/pages/MyBookingsPage');
+              return { Component: MyBookingsPage };
+            },
+          },
+          {
+            path: 'bookings/:bookingId',
+            lazy: async () => {
+              const { BookingDetailPage } =
+                await import('@/features/bookings/pages/BookingDetailPage');
+              return { Component: BookingDetailPage };
+            },
+          },
+          {
             path: 'account',
             lazy: async () => {
               const { AccountPage } = await import('@/features/auth/pages/AccountPage');
@@ -188,6 +210,14 @@ const routes: RouteObject[] = [
                   const { LabPackagesPage } =
                     await import('@/features/catalog/pages/LabPackagesPage');
                   return { Component: LabPackagesPage };
+                },
+              },
+              {
+                path: 'bookings',
+                lazy: async () => {
+                  const { LabBookingsPage } =
+                    await import('@/features/bookings/pages/LabBookingsPage');
+                  return { Component: LabBookingsPage };
                 },
               },
               {

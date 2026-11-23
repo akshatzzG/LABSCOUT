@@ -53,3 +53,8 @@ double_confirm_changes = true
 # Mirrors production: accounts must verify their email before transacting.
 # Local messages are captured by Inbucket at http://127.0.0.1:54324
 enable_confirmations = true
+
+# Service-role-only outbox drain. The function repeats the service-role check
+# in application code; verify_jwt keeps anonymous invocations out at the gateway.
+[functions.notification-outbox-drain]
+verify_jwt = true

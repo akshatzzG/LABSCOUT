@@ -1,7 +1,7 @@
-import { CalendarClock, Clock, FlaskConical, MapPin, Utensils } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Clock, FlaskConical, MapPin, Utensils } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
 
-import { Badge, EmptyState, ErrorState, Skeleton } from '@/components/ui';
+import { Badge, ButtonLink, EmptyState, ErrorState, Skeleton } from '@/components/ui';
 import { formatDateIST } from '@/lib/format';
 import { usePageMeta } from '@/lib/seo';
 
@@ -300,16 +300,26 @@ export function TestDetailPage() {
           </>
         )}
 
-        <section className="flex flex-col gap-2 rounded-card border border-warning-100 bg-warning-50 p-4 text-sm leading-relaxed text-warning-800">
+        <section className="flex flex-col gap-3 rounded-card border border-brand-100 bg-brand-50 p-4 text-sm leading-relaxed text-brand-900">
           <h2 className="flex items-center gap-2 font-semibold">
             <CalendarClock className="size-4" aria-hidden="true" />
-            Booking is not open yet
+            Booking is open
           </h2>
           <p>
-            LabScout does not accept booking requests in this release. Contact the laboratory
-            directly from its profile to arrange the test. Prices are published by each laboratory
-            and can change; confirm the final amount with the laboratory.
+            Choose “Book this test” on a laboratory above to send a booking request. The laboratory
+            confirms or rejects it; the total is recalculated from its published price when you
+            submit. LabScout does not collect payment in this release.
           </p>
+          {offers[0] ? (
+            <ButtonLink
+              to={`/book/${offers[0].laboratory_id}?test=${encodeURIComponent(offers[0].diagnostic_test_id)}`}
+              size="sm"
+              className="w-fit"
+            >
+              <CalendarPlus className="size-3.5" aria-hidden="true" />
+              Book with {offers[0].laboratory_name}
+            </ButtonLink>
+          ) : null}
         </section>
 
         <p className="flex items-start gap-2 text-xs leading-relaxed text-ink-500">

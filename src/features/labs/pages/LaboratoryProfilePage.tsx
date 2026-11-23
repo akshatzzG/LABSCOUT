@@ -1,4 +1,5 @@
 import {
+  CalendarPlus,
   Clock,
   ExternalLink,
   Mail,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 
-import { Badge, ErrorState, Skeleton } from '@/components/ui';
+import { Badge, ButtonLink, ErrorState, Skeleton } from '@/components/ui';
 import { formatPaise, formatSlot } from '@/lib/format';
 import { usePageMeta } from '@/lib/seo';
 
@@ -268,6 +269,9 @@ export function LaboratoryProfilePage() {
                       <th scope="col" className="py-2 font-medium">
                         Home collection
                       </th>
+                      <th scope="col" className="py-2 text-right font-medium">
+                        Book
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ink-100">
@@ -299,6 +303,15 @@ export function LaboratoryProfilePage() {
                         </td>
                         <td className="py-3 text-ink-600">
                           {offer.home_collection_available ? 'Available' : 'Walk-in only'}
+                        </td>
+                        <td className="py-3 text-right">
+                          <ButtonLink
+                            to={`/book/${profile.id}?test=${encodeURIComponent(offer.diagnostic_test_id)}`}
+                            size="sm"
+                          >
+                            <CalendarPlus className="size-3.5" aria-hidden="true" />
+                            Book
+                          </ButtonLink>
                         </td>
                       </tr>
                     ))}
@@ -378,6 +391,14 @@ export function LaboratoryProfilePage() {
                           ? 'Home collection available for this package.'
                           : 'Walk-in only for this package.'}
                       </p>
+                      <ButtonLink
+                        to={`/book/${profile.id}?package=${encodeURIComponent(pack.id)}`}
+                        size="sm"
+                        className="mt-1"
+                      >
+                        <CalendarPlus className="size-3.5" aria-hidden="true" />
+                        Book package
+                      </ButtonLink>
                     </li>
                   );
                 })}
@@ -493,9 +514,10 @@ export function LaboratoryProfilePage() {
             )}
           </section>
 
-          <p className="rounded-lg border border-warning-100 bg-warning-50 p-3 text-xs leading-relaxed text-warning-800">
-            Booking requests are not open yet. Contact the laboratory directly using the details
-            above. LabScout does not interpret reports or provide medical advice.
+          <p className="rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs leading-relaxed text-brand-900">
+            Booking requests are open. Use “Book” on a test or package, or contact the laboratory
+            directly using the details above. LabScout does not collect payment or interpret
+            reports.
           </p>
         </div>
       </div>

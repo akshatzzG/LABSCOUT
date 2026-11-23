@@ -155,6 +155,7 @@ Records are immutable once accepted; superseding decisions get a new number.
 - Bookings never fail because email failed.
 - At-least-once delivery: payloads must be idempotent (they carry ids, not state).
 - Outbox backlog is a monitored metric.
+- The M6 drain is `notification-outbox-drain`: `verify_jwt = true`, an explicit check for the service-role `Authorization` header, then `claim_notification_outbox()` → delivery → mark-sent/mark-failed RPCs. Client roles have no EXECUTE grant on those functions, and no provider key ships to the browser.
 
 ---
 
@@ -276,6 +277,27 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - `similarity > 0.25` is a starting threshold, not a tuned relevance model. Search quality must be rechecked against the real Indore catalogue before launch; the fallback is the canonical alias list, which is admin-curated.
 - Haversine is accurate enough for city-scale ordering but does not replace a routing service or PostGIS spatial index. The number of public offers in one city is small enough for a sequential scan; revisit if the scan exceeds the p95 target.
 - Filtered result pages are `noindex` and canonicalise to the bare path, so an unbounded query space cannot create duplicate indexed pages. Only stable test and laboratory profiles enter the sitemap generator.
+
+---
+
+## ADR-018 — Booking time semantics and platform configuration
+
+**Status:** Accepted
+
+**Context.** A booking is simultaneously a wall-clock appointment in Indore and a database row shared by patients, laboratories and background jobs. Fixed global slot tables would not respect each laboratory's own opening hours; storing local time in `timestamp` would break as soon as another timezone or daylight rule enters the system. The cancellation cutoff and pending-booking SLA also have to be configurable without a code deploy.
+
+**Decision.**
+- A slot is one hour long and must start on the hour and fit wholly inside a `lab_operating_hours` window. Slots are generated from the laboratory's own schedule; the server revalidates them in `create_booking`.
+- Dates and slots are interpreted in Asia/Kolkata; all stored instants are `timestamptz`. The form's date helpers are explicitly zone-independent rather than relying on the device timezone.
+- `app_settings.booking` is publicly readable and holds `sla_hours` (default 24) and `cutoff_hours` (default 4). The RPC reads the authoritative values; the client only uses them to hide impossible actions.
+- Home collection requires an explicit "use my location" action and a geocoded primary lab address. Distance, radius and daily capacity are checked inside the RPC, never in the browser.
+- `expire_stale_bookings()` is invoked by `pg_cron` every 15 minutes where available. If `pg_cron` is absent, an external scheduler must call the same service-role RPC; the migration does not fake a scheduler.
+
+**Consequences.**
+- No daylight-saving rule exists in India today, so a date plus an hour maps to one instant. Introducing a DST zone later requires IANA-zone handling in both the slot helpers and the SQL validator.
+- A laboratory can change its weekly schedule without a migration; existing bookings keep their frozen date/slot and are never silently moved.
+- Deployment must provide either `pg_cron` or an external scheduler. Without one, pending requests never expire and the SLA is only documented, not enforced.
+- `canPatientCancel()` in the client is a UI convenience. The transition RPC is the only authority, so a stale tab cannot re-enable a cancelled booking.
 
 ---
 

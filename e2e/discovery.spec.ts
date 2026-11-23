@@ -70,7 +70,7 @@ test.describe('public discovery and price comparison', () => {
     await expect(page.getByRole('link', { name: 'Complete Blood Count (CBC)' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Packages' })).toBeVisible();
     await expect(page.getByText('Basic Health Check')).toBeVisible();
-    await expect(page.getByText('Booking requests are not open yet')).toBeVisible();
+    await expect(page.getByText(/Booking requests are open/)).toBeVisible();
     await expect(page.getByText('Patient reviews')).toBeVisible();
   });
 

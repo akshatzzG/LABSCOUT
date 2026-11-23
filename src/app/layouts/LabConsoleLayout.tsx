@@ -111,6 +111,12 @@ export function LabConsoleLayout() {
               Packages
             </NavLink>
             <NavLink
+              to={`/lab/${laboratory.id}/bookings`}
+              className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
+            >
+              Bookings
+            </NavLink>
+            <NavLink
               to={`/lab/${laboratory.id}/verification`}
               className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
             >
