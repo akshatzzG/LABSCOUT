@@ -32,6 +32,10 @@ describe('toAppError', () => {
       code: 'MFA_REQUIRED',
       message: 'Admin actions require a verified second factor.',
     });
+    expect(toAppError({ message: 'REAUTH_REQUIRED: sign in again' })).toMatchObject({
+      code: 'REAUTH_REQUIRED',
+      message: 'Please confirm your password again before deleting your account.',
+    });
   });
 
   it('keeps the actionable detail of our own validation and conflict messages', () => {

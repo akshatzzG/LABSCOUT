@@ -1,4 +1,4 @@
-import { toAppError } from '@/lib/errors';
+import { AppError, toAppError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 
 import {
@@ -104,4 +104,21 @@ export async function deleteAccount(): Promise<void> {
   if (error) throw toAppError(error);
 
   await supabase.auth.signOut({ scope: 'local' });
+}
+
+/**
+ * Proves password knowledge before erasure. A fresh sign-in gives the new
+ * session a `created_at` that the RPC checks; a stolen refresh token cannot
+ * produce one. The RPC is still the only authority — this call is how the UI
+ * satisfies its database-side reauthentication gate.
+ */
+export async function reauthenticateAndDelete(email: string, password: string): Promise<void> {
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw toAppError(error);
+  // A factor challenge (or any other flow without a new session) must not fall
+  // through to the stale token: the RPC would reject it anyway, but the failure
+  // should be immediate and clearly named.
+  if (!data.session) throw new AppError('REAUTH_REQUIRED');
+
+  await deleteAccount();
 }

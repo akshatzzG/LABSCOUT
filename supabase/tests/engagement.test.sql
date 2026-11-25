@@ -36,7 +36,7 @@ begin
     id, instance_id, aud, role, email, encrypted_password,
     email_confirmed_at, confirmation_token, recovery_token,
     email_change_token_new, email_change,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    raw_app_meta_data, raw_user_meta_data, last_sign_in_at, created_at, updated_at
   )
   values (
     p_id,
@@ -49,6 +49,7 @@ begin
     '', '', '', '',
     '{"provider":"email","providers":["email"]}'::jsonb,
     p_meta,
+    now(),
     now(),
     now()
   );

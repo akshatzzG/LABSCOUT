@@ -159,7 +159,7 @@ We deliberately avoid a custom Node API server for MVP.
 | Admin operations | `SECURITY DEFINER` RPCs behind `private.require_admin()`; direct catalogue/app-settings writes gated by an AAL2 RLS policy | The AAL2 check lives in Postgres, not in a route guard; read-only admin views stay available at `aal1` (ADR-019) |
 | Admin bulk operations | RPC + Edge Function for long jobs | RPC for transactional core, function for orchestration/exports |
 | Email delivery | `notification-outbox-drain` Edge Function claiming `notification_outbox` via service-role RPCs | Retries, secrets, provider isolation; `verify_jwt` plus an explicit role check |
-| Account deletion | `delete_my_account()` RPC | Anonymises, bans and revokes sessions inside Postgres; no service-role secret in the request path (ADR-014) |
+| Account deletion | `delete_my_account()` RPC | Requires a fresh password-created session, then anonymises, bans and revokes sessions inside Postgres; no service-role secret in the request path (ADR-014, ADR-022) |
 | Engagement writes | `submit_review`, `moderate_review`, `submit_complaint`, `assign_complaint`, `set_complaint_status`, staff RPCs | One atomic transaction per trust-affecting action, with audit rows and notifications |
 | Dashboards / public reviews | `get_patient_dashboard`, `get_lab_dashboard`, `get_admin_dashboard`, `get_lab_reviews` (`security invoker`) | Live SQL aggregates and visible-only public data; no mock metrics (ADR-020) |
 | Notification updates | Realtime channel + TanStack Query invalidation | RLS-scoped push is faster, but the cached query is the source of truth |
@@ -324,3 +324,4 @@ Full ADRs in `ADR.md`. Summary:
 | 019 | Admin MFA is enforced by an AAL2 assertion in Postgres; enrolment UI is only the onboarding path |
 | 020 | Engagement dashboards are live invoker-rights aggregates; Realtime is an optimisation and charts are hand-rolled SVG |
 | 021 | Rate limits and the last audit rows are enforced by table triggers in Postgres, not by RPC discipline |
+| 022 | Erasure requires a fresh password-created session checked in Postgres, not an email nonce or a client assertion |

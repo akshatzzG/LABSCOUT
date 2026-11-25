@@ -2,18 +2,18 @@ import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Button, TextField, useToast } from '@/components/ui';
+import { Button, PasswordField, TextField, useToast } from '@/components/ui';
 import { useZodForm } from '@/lib/forms';
 
 import { useDeleteAccount } from '../hooks/useAccount';
 import { deleteAccountSchema } from '../schemas';
 
 /**
- * Erasure requires typing DELETE.
+ * Erasure requires typing DELETE and confirming the current password.
  *
- * This is not a security control — the RPC is authorised by the session — it is
- * the last chance to notice that a destructive, irreversible action was clicked
- * by accident.
+ * Typing DELETE is only a last chance to notice an accidental click. The
+ * password is a real gate: it creates a fresh session that the RPC checks in
+ * Postgres, so a stolen refresh token cannot erase the account (ADR-022).
  */
 export function DeleteAccountPanel() {
   const navigate = useNavigate();
@@ -21,7 +21,7 @@ export function DeleteAccountPanel() {
   const deleteAccount = useDeleteAccount();
   const [expanded, setExpanded] = useState(false);
 
-  const form = useZodForm(deleteAccountSchema, { confirmation: '' });
+  const form = useZodForm(deleteAccountSchema, { confirmation: '', password: '' });
 
   if (!expanded) {
     return (
@@ -47,7 +47,7 @@ export function DeleteAccountPanel() {
       onSubmit={(event) => {
         event.preventDefault();
         void form.handleSubmit(async () => {
-          await deleteAccount.mutateAsync();
+          await deleteAccount.mutateAsync(form.values);
           toast({
             title: 'Your account has been deleted',
             description: 'You have been signed out on every device.',
@@ -64,7 +64,8 @@ export function DeleteAccountPanel() {
 
       <p className="text-sm leading-relaxed text-ink-700">
         Your email address is released and all sessions are revoked. Type{' '}
-        <span className="font-mono font-semibold">DELETE</span> to confirm.
+        <span className="font-mono font-semibold">DELETE</span> and confirm your password to prove
+        this is you.
       </p>
 
       {form.formError ? (
@@ -81,12 +82,24 @@ export function DeleteAccountPanel() {
         onChange={(event) => form.setValue('confirmation', event.target.value)}
       />
 
+      <PasswordField
+        label="Current password"
+        hint="Used once to create a fresh sign-in session; it is not stored."
+        autoComplete="current-password"
+        value={form.values.password}
+        error={form.errors.password}
+        onChange={(event) => form.setValue('password', event.target.value)}
+      />
+
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
           variant="danger"
           isLoading={form.isSubmitting || deleteAccount.isPending}
-          disabled={form.values.confirmation.trim().toUpperCase() !== 'DELETE'}
+          disabled={
+            form.values.confirmation.trim().toUpperCase() !== 'DELETE' ||
+            form.values.password.length === 0
+          }
         >
           Permanently delete account
         </Button>

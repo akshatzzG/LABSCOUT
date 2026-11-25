@@ -173,4 +173,9 @@ export const deleteAccountSchema = z.object({
     .string()
     .trim()
     .refine((value) => value.toUpperCase() === 'DELETE', 'Type DELETE to confirm.'),
+  // Proves password knowledge by signing in again before the RPC. The database
+  // enforces the fresh session; this field only exists to start that flow.
+  password: z.string().min(1, 'Enter your current password.'),
 });
+
+export type DeleteAccountValues = z.output<typeof deleteAccountSchema>;

@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { AppError } from '@/lib/errors';
 
-import { deleteAccount, updateProfile } from '../api/account';
-import type { ProfileValues } from '../schemas';
+import { reauthenticateAndDelete, updateProfile } from '../api/account';
+import type { DeleteAccountValues, ProfileValues } from '../schemas';
 import { useAuth } from '../useAuth';
 
 function useOptionalUserId(): string | null {
@@ -30,9 +30,13 @@ export function useUpdateProfile() {
  */
 export function useDeleteAccount() {
   const queryClient = useQueryClient();
+  const { session } = useAuth();
 
   return useMutation({
-    mutationFn: () => deleteAccount(),
+    mutationFn: (values: DeleteAccountValues) => {
+      if (!session?.user.email) throw new AppError('AUTH_REQUIRED');
+      return reauthenticateAndDelete(session.user.email, values.password);
+    },
     onSuccess: () => {
       queryClient.clear();
     },

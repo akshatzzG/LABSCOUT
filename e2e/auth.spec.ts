@@ -48,6 +48,9 @@ test.describe('authentication flow', () => {
 
     await page.getByRole('button', { name: 'Delete my account' }).click();
     await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+    // The RPC requires a session created by a password sign-in in the last five
+    // minutes (ADR-022), so deletion now proves password knowledge in the UI.
+    await page.getByLabel('Current password').fill(password);
     await page.getByRole('button', { name: 'Permanently delete account' }).click();
 
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Compare diagnostic');

@@ -1,5 +1,6 @@
 -- =============================================================================
--- pgTAP: account lifecycle — verified-email gate, erasure, avatar storage
+-- pgTAP: account lifecycle — verified-email gate, erasure reauthentication,
+-- erasure, avatar storage
 -- =============================================================================
 -- Run with:  npm run db:test
 --
@@ -41,6 +42,7 @@ begin
     email_change,
     raw_app_meta_data,
     raw_user_meta_data,
+    last_sign_in_at,
     created_at,
     updated_at
   )
@@ -59,6 +61,7 @@ begin
     '{"provider":"email","providers":["email"]}'::jsonb,
     p_meta,
     now(),
+    now(),
     now()
   );
 
@@ -66,7 +69,7 @@ begin
 end;
 $$;
 
-select plan(20);
+select plan(22);
 
 -- -----------------------------------------------------------------------------
 -- Fixtures
@@ -92,9 +95,13 @@ select tests.create_auth_user(
   true
 );
 
--- A live session that erasure must revoke.
+-- A live session that erasure must revoke, plus deliberately stale/foreign
+-- sessions used to prove the fresh-login gate.
 insert into auth.sessions (id, user_id, created_at, updated_at)
-values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now(), now());
+values
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now(), now()),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddda', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '1 hour', now()),
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddddb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', now(), now());
 
 -- GoTrue writes the email identity on signup; the fixture has to mirror it so
 -- erasure can be asserted against the same rows production would have.
@@ -142,7 +149,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2"}';
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2","session_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}';
 
 select lives_ok(
   $$ select private.require_verified_email() $$,
@@ -150,7 +157,33 @@ select lives_ok(
 );
 
 -- -----------------------------------------------------------------------------
--- 5: erasure runs
+-- 5–6: erasure requires a fresh password sign-in
+-- -----------------------------------------------------------------------------
+set local "request.jwt.claims" =
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2","session_id":"dddddddd-dddd-4ddd-8ddd-ddddddddddda"}';
+select throws_ok(
+  $$ select public.delete_my_account() $$,
+  'P0001',
+  'REAUTH_REQUIRED: sign in again with your password to delete this account',
+  'a stale session cannot erase the account'
+);
+
+set local "request.jwt.claims" =
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2","session_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddb"}';
+select throws_ok(
+  $$ select public.delete_my_account() $$,
+  'P0001',
+  'REAUTH_REQUIRED: sign in again with your password to delete this account',
+  'a session belonging to another user cannot erase this account'
+);
+
+reset role;
+set local role authenticated;
+set local "request.jwt.claims" =
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2","session_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}';
+
+-- -----------------------------------------------------------------------------
+-- 7: erasure runs
 -- -----------------------------------------------------------------------------
 select lives_ok(
   $$ select public.delete_my_account() $$,
@@ -158,7 +191,7 @@ select lives_ok(
 );
 
 -- -----------------------------------------------------------------------------
--- 6–12: no PII survives on the profile
+-- 8–14: no PII survives on the profile
 -- -----------------------------------------------------------------------------
 reset role;
 
@@ -203,7 +236,7 @@ select ok(
 );
 
 -- -----------------------------------------------------------------------------
--- 13–15: credentials are unusable, but the address is reusable
+-- 15–17: credentials are unusable, but the address is reusable
 -- -----------------------------------------------------------------------------
 select is(
   (select email::text from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
@@ -226,11 +259,11 @@ select is(
 );
 
 -- -----------------------------------------------------------------------------
--- 16: erasure is not repeatable
+-- 18: erasure is not repeatable
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2"}';
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2","session_id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}';
 
 select throws_ok(
   $$ select public.delete_my_account() $$,
@@ -240,7 +273,7 @@ select throws_ok(
 );
 
 -- -----------------------------------------------------------------------------
--- 17: other accounts are untouched
+-- 19: other accounts are untouched
 -- -----------------------------------------------------------------------------
 reset role;
 
@@ -251,7 +284,7 @@ select is(
 );
 
 -- -----------------------------------------------------------------------------
--- 18–20: avatar storage boundary
+-- 20–22: avatar storage boundary
 -- -----------------------------------------------------------------------------
 select is(
   (select public from storage.buckets where id = 'avatars'),

@@ -140,8 +140,15 @@ describe('other schemas', () => {
     expect(parsed.city).toBeUndefined();
   });
 
-  it('account deletion requires the typed confirmation', () => {
-    expect(deleteAccountSchema.safeParse({ confirmation: 'delete' }).success).toBe(true);
-    expect(deleteAccountSchema.safeParse({ confirmation: 'yes' }).success).toBe(false);
+  it('account deletion requires the typed confirmation and a password', () => {
+    expect(
+      deleteAccountSchema.safeParse({ confirmation: 'delete', password: 'secret' }).success,
+    ).toBe(true);
+    expect(deleteAccountSchema.safeParse({ confirmation: 'yes', password: 'secret' }).success).toBe(
+      false,
+    );
+    expect(deleteAccountSchema.safeParse({ confirmation: 'delete', password: '' }).success).toBe(
+      false,
+    );
   });
 });

@@ -20,6 +20,7 @@ export type AppErrorCode =
   | 'CONFLICT'
   | 'RATE_LIMITED'
   | 'MFA_REQUIRED'
+  | 'REAUTH_REQUIRED'
   | 'INTERNAL';
 
 const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
@@ -34,6 +35,7 @@ const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
   CONFLICT: 'That action conflicts with the current state. Refresh and try again.',
   RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
   MFA_REQUIRED: 'Admin actions require a verified second factor.',
+  REAUTH_REQUIRED: 'Please confirm your password again before deleting your account.',
   INTERNAL: 'Something went wrong on our side. Please try again.',
 };
 

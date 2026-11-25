@@ -217,7 +217,9 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **In progress (8a, database hardening):** `20261125110000_hardening` adds the shared atomic rate limiter (reviews 5/day, complaints 3/day via BEFORE INSERT triggers), audits role grants and account erasure, and stops labelling system actions as patients. ADR-021 records the trigger-based approach; `SECURITY.md` now distinguishes this from the M6 booking counter. pgTAP coverage grew to 61 assertions. Still unexecuted locally (no Docker).
 
-**Remaining:** password re-authentication for destructive actions (8b), accessibility and performance audit (8c), then the full pgTAP/E2E/security run (8d).
+**Done (8b, erasure reauthentication):** `20261125120000_reauth` requires a JWT session created by a password sign-in in the last five minutes; the confirmation panel asks for the current password, and the typed error is mapped in `errors.ts`. ADR-022 records the residual five-minute window. `account_lifecycle.test.sql` grew from 20 to 22 assertions with fresh/stale/foreign-session cases; the E2E deletion flow fills the new field. Still unexecuted locally (no Docker or browsers).
+
+**Remaining:** accessibility and performance audit (8c), then the full pgTAP/E2E/security run (8d).
 
 **Gate:** Security checklist signed off; zero high/critical findings; axe violations = 0 on primary flows; all DoD items from PRD §7 met.
 

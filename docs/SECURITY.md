@@ -33,6 +33,8 @@ Delegated to Supabase GoTrue, configured deliberately:
 
 Client storage: `supabase-js` persists the session in `localStorage`. This is XSS-sensitive, so the XSS controls in §7 are load-bearing, not optional. We do not roll our own cookie session.
 
+Erasure is the one destructive action that re-prompts for the password. The UI calls `signInWithPassword()` immediately before the RPC, and `delete_my_account()` checks in Postgres that the JWT's `session_id` names a live session created in the last five minutes. A stolen refresh token cannot create such a session. This is a database gate, not a client-side confirmation (ADR-022).
+
 Email links use PKCE with `detectSessionInUrl` **disabled**. `/auth/callback` exchanges confirmation codes and `/reset-password` exchanges recovery codes; nothing else does. That separation is what lets the reset form reject a merely signed-in visitor instead of letting any session set a new password.
 
 Admin MFA enforcement in RPCs:
@@ -202,7 +204,7 @@ Not logged anywhere: patient phone numbers, addresses, free-text complaint bodie
 | Purpose limitation | Contact data used only for booking coordination; no marketing without separate opt-in |
 | Data minimisation | No symptoms, no reports, no ID documents for patients |
 | Accuracy | Users can correct their profile from `/account`; labs can correct listings |
-| Erasure | `delete_my_account()` anonymises the profile, releases the email address, revokes every session and bans the auth user; booking records are retained without personal details (ADR-014) |
+| Erasure | `delete_my_account()` requires a fresh password sign-in, then anonymises the profile, releases the email address, revokes every session and bans the auth user; booking records are retained without personal details (ADR-014, ADR-022) |
 | Grievance officer | Named contact published in Privacy Policy and footer |
 | Breach notification | Incident runbook → notify Data Protection Board and affected users per rules |
 | Children | 18+ only; DOB not collected in MVP, terms state eligibility |
@@ -241,7 +243,7 @@ Not logged anywhere: patient phone numbers, addresses, free-text complaint bodie
 | `localStorage` session storage | Standard for Supabase SPA; strict CSP mitigates | If CSP cannot be tightened |
 | No automated PII discovery in logs | Manual review + Sentry scrubbing | Before public launch |
 | SPA SEO limits | Documented in ADR-006 | Before marketing spend |
-| Account deletion does not re-prompt for the password | A stolen session can destroy an account; it cannot recover or transfer one. Re-authentication is M8 work, recorded in ADR-014 | M8 hardening |
+| A stolen session created by a legitimate password sign-in can still erase an account for up to five minutes | Postgres can verify session freshness but not email-nonce reauthentication without a custom API (forbidden by ADR-001). The window balances attack cost against UX; refresh tokens are revoked immediately | Shorten if session theft is observed; revisit with a provider-supported DB-verifiable nonce |
 | Admin session still usable for reads at `aal1` | Read policies stay available so an admin can reach the enrolment page; only writes require `aal2`. A phished password cannot mutate data | Revisit if read-only admin data becomes sensitive |
 | MFA challenge secret cannot be re-displayed | A verified factor hides its secret; a locked-out admin needs a provider-side reset or a fresh local database | Add a recovery flow before launch |
 | Document views are not individually audited | Signed URLs are served by the storage API, which never reads the row through Postgres; provider access logs are the only trail | Before regulated customers |

@@ -104,7 +104,7 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
 | Vitest | 181/181 passing across 25 files |
-| Production build | Pass — 229.4 KB gzip initial JS (react 100.7, supabase 59.2, data 35.6, app 33.9; CSS 10.4), under the 250 KB budget; M3–M7 routes are lazy chunks |
+| Production build | Pass — 229.5 KB gzip initial JS (react 100.7, supabase 59.2, data 35.6, app 34.0; CSS 10.4), under the 250 KB budget; M3–M7 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
@@ -144,7 +144,7 @@ docs/           architecture and product documentation
 - Email is not a client-writable column (column-level grants).
 - Profile creation happens in a `SECURITY DEFINER` trigger with `search_path = ''`, not in client code.
 - Admin role can only be granted by a superuser/admin, never through signup metadata.
-- Account deletion is a single `SECURITY DEFINER` RPC that anonymises the profile, releases the email address, revokes every session and bans the auth user — no service-role key enters the request path (ADR-014).
+- Account deletion is a single `SECURITY DEFINER` RPC that requires a fresh password sign-in, then anonymises the profile, releases the email address, revokes every session and bans the auth user — no service-role key enters the request path (ADR-014, ADR-022).
 - Email links use PKCE with `detectSessionInUrl` disabled, so only `/auth/callback` and `/reset-password` exchange them.
 - Avatars live in a private bucket with per-user folder policies; reads use short-lived signed URLs.
 - Laboratory status is not a writable column: managers can edit profile columns only, and verification, suspension and archiving happen through admin `SECURITY DEFINER` RPCs with audit rows.

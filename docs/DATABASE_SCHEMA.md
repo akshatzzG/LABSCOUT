@@ -719,7 +719,7 @@ Terminal states are immutable: the matrix has no outgoing edges, and a trigger r
 | `set_lab_member_role(lab_id uuid, user uuid, role lab_member_role)` | definer | Owner-only role change; ownership transfer is out of MVP |
 | `set_lab_member_active(lab_id uuid, user uuid, active boolean)` | definer | Owner-only access toggle; M3 trigger protects the last active owner |
 | `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe (AAL2) |
-| `delete_my_account()` | definer | Anonymise profile, ban the auth user, revoke every session, retain bookings |
+| `delete_my_account()` | definer | Require a password-created session younger than 5 minutes, then anonymise profile, ban the auth user, revoke every session and retain bookings (ADR-022) |
 | `search_test_offers(...)` | invoker | Filtered, paginated price comparison |
 | `search_laboratories(...)` | invoker | Filtered, paginated lab directory |
 | `submit_review(booking_id uuid, rating smallint, comment text)` | definer | One review per completed booking owned by the caller |
@@ -994,6 +994,7 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 | `20261118090700_bookings` | M6: `app_settings`, notifications + outbox, bookings/items/history, state machine, `create_booking`, `transition_booking`, outbox claim/mark RPCs, RLS, optional `pg_cron` sweep |
 | `20261118090800_engagement` | M7: AAL2 admin gate, reviews + rating trigger, complaints, staff RPCs, notification centre, Realtime publication, dashboard aggregates, RLS/grants/audit |
 | `20261125110000_hardening` | M8: shared rate limiter, review/complaint caps, system-actor audit roles, role-grant and erasure audit triggers |
+| `20261125120000_reauth` | M8: fresh-session password reauthentication gate on `delete_my_account()` |
 | `20261118091000_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.

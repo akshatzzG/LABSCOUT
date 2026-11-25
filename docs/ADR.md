@@ -209,8 +209,8 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - The function writes to GoTrue-owned tables. A GoTrue upgrade that renames a column breaks erasure, and the pgTAP suite is what catches it — the account-lifecycle suite asserts every row it touches.
 - Freeing `auth.users.email` means the address can be registered again; the new account is a new id. That is deliberate: otherwise deleting your account would permanently reserve your email.
 - An access token issued before erasure stays valid for up to one hour (the JWT lifetime). Refresh is impossible because the session row is gone, and `banned_until` blocks sign-in. Shortening that window means shorter-lived access tokens, a platform-wide trade-off, not an erasure-specific one.
-- Erasure does not require the password again. A stolen session can therefore destroy the account. Re-authentication before destructive actions is deferred to M8 and recorded in SECURITY.md as an accepted risk.
-- `audit_logs` did not exist when erasure shipped. The table now exists (M3) but erasure still does not write an audit row; adding one is deferred to M8 with the audit retention policy, and is recorded as an accepted gap in SECURITY.md.
+- M8 added a database-side reauthentication gate: the RPC requires a JWT `session_id` that resolves to a live session created in the last five minutes (ADR-022). A stolen refresh token alone can no longer erase an account.
+- Erasure is now audited by the `profiles.deleted_at` trigger added in ADR-021, so a future change to the RPC cannot silently drop the record.
 
 ---
 
@@ -358,4 +358,24 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - A blocked action still increments its counter, so a caller cannot get unlimited attempts by sending invalid payloads that never reach the insert.
 - Internal counter rows are never exposed to API roles. They grow one row per active user per scope and need no purge job.
 - Signed-URL document views remain unaudited: the storage API serves them without a SQL row read. Provider access logs are the only trail, and the risk is documented rather than hidden.
+
+---
+
+## ADR-022 — Erasure requires a fresh password sign-in
+
+**Status:** Accepted
+
+**Context.** ADR-014 correctly kept the erasure operation inside Postgres, but the original RPC checked only `auth.uid()`. A stolen refresh token could mint access tokens for an hour and destroy the account. Email-nonce reauthentication would be stronger, but a custom API to verify GoTrue's nonce would violate ADR-001 (no custom Node API) and place a privileged secret in the request path. GoTrue's password sign-in already creates a new server-side session with a timestamp that Postgres can read.
+
+**Decision.**
+- `delete_my_account()` reads the JWT `session_id`, requires it to match a live `auth.sessions` row for the caller, and requires that row's `created_at` to be within five minutes. A missing or unmatched session fails with `REAUTH_REQUIRED`, never with a weaker fallback.
+- Tokens without a `session_id` claim fall back to `auth.users.last_sign_in_at`. GoTrue's required JWT claims include `session_id`, so this path exists for internal/service callers and test fixtures, not for browser sessions.
+- The UI asks for the current password, calls `signInWithPassword()` immediately before the RPC, and aborts if no new session is returned (for example, an MFA challenge). The RPC remains the only authority; the UI cannot satisfy the gate by claiming freshness itself.
+- The typed `REAUTH_REQUIRED` error is mapped to safe copy in `src/lib/errors.ts`; raw SQL and GoTrue details stay in the error's `details` field.
+
+**Consequences.**
+- Password knowledge is proven server-side and the proof is checked in the same transaction that anonymises the account. pgTAP covers fresh, stale and foreign-session denies plus the allow case.
+- A stolen session that was itself created by a legitimate password sign-in can still erase the account for up to five minutes. That residual window is the trade-off for keeping the operation in Postgres without a custom API; it is recorded in `SECURITY.md`.
+- Users with MFA factors may receive a challenge instead of a new session from password sign-in. The UI fails closed with `REAUTH_REQUIRED` rather than calling the RPC with the old token.
+- Account erasure still revokes every session and MFA factor, and the ADR-021 trigger still appends the audit row.
 
