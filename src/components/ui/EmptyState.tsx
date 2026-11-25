@@ -9,9 +9,20 @@ export type EmptyStateProps = {
   description?: string;
   action?: ReactNode;
   className?: string;
+  /** Full-page states must expose an h1; embedded empty states usually need h3. */
+  headingLevel?: 1 | 2 | 3;
 };
 
-export function EmptyState({ icon: Icon, title, description, action, className }: EmptyStateProps) {
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  action,
+  className,
+  headingLevel = 3,
+}: EmptyStateProps) {
+  const Heading = headingLevel === 1 ? 'h1' : headingLevel === 2 ? 'h2' : 'h3';
+
   return (
     <div
       className={cn(
@@ -24,7 +35,7 @@ export function EmptyState({ icon: Icon, title, description, action, className }
           <Icon className="size-5" aria-hidden="true" />
         </span>
       ) : null}
-      <h3 className="text-base font-semibold text-ink-900">{title}</h3>
+      <Heading className="text-base font-semibold text-ink-900">{title}</Heading>
       {description ? <p className="max-w-sm text-sm text-ink-500">{description}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>

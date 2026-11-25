@@ -40,9 +40,9 @@ export function AuthCard({
         <p className="text-xs font-semibold uppercase tracking-wider text-brand-700">
           LabScout · Indore
         </p>
-        <h2 className="mt-3 text-3xl font-semibold tracking-tight text-ink-900">
+        <p className="mt-3 text-3xl font-semibold tracking-tight text-ink-900">
           Transparent prices. Confirmed bookings.
-        </h2>
+        </p>
         <ul className="mt-8 grid gap-5">
           {POINTS.map((point) => (
             <li key={point.title} className="flex gap-3">

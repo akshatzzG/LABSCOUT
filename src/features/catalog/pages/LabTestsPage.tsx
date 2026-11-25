@@ -62,13 +62,24 @@ export function LabTestsPage() {
         ) : (
           <div className="overflow-x-auto rounded-card border border-ink-200 bg-surface">
             <table className="w-full border-collapse text-sm">
+              <caption className="sr-only">Current price book for this laboratory</caption>
               <thead className="border-b border-ink-200 bg-ink-50 text-left text-xs uppercase tracking-wide text-ink-500">
                 <tr>
-                  <th className="px-3 py-2">Test</th>
-                  <th className="px-3 py-2">Price</th>
-                  <th className="px-3 py-2">MRP</th>
-                  <th className="px-3 py-2">TAT</th>
-                  <th className="px-3 py-2">Listed</th>
+                  <th scope="col" className="px-3 py-2">
+                    Test
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Price
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    MRP
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    TAT
+                  </th>
+                  <th scope="col" className="px-3 py-2">
+                    Listed
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -214,7 +225,7 @@ export function LabTestsPage() {
       </section>
 
       {pendingRemove ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
           <span>
             {pendingRemove.offerId
               ? `Remove ${pendingRemove.testName} from the price book?`

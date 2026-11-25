@@ -12,6 +12,7 @@ export function Forbidden() {
     <div className="container-page py-20">
       <EmptyState
         icon={ShieldAlert}
+        headingLevel={1}
         title="You do not have access to this page"
         description="Your account is signed in, but it is not authorised for this area. If you expected access, ask the laboratory or platform administrator who manages your account."
         action={

@@ -52,9 +52,11 @@ export function ReviewForm({ bookingId }: { bookingId: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <p className="text-sm font-medium text-ink-800">How was your visit?</p>
+        <p id="review-rating-label" className="text-sm font-medium text-ink-800">
+          How was your visit?
+        </p>
         <div className="mt-2">
-          <StarRating value={rating} onChange={setRating} />
+          <StarRating value={rating} onChange={setRating} labelledBy="review-rating-label" />
         </div>
       </div>
       <Textarea

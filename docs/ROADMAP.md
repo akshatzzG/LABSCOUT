@@ -219,7 +219,9 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **Done (8b, erasure reauthentication):** `20261125120000_reauth` requires a JWT session created by a password sign-in in the last five minutes; the confirmation panel asks for the current password, and the typed error is mapped in `errors.ts`. ADR-022 records the residual five-minute window. `account_lifecycle.test.sql` grew from 20 to 22 assertions with fresh/stale/foreign-session cases; the E2E deletion flow fills the new field. Still unexecuted locally (no Docker or browsers).
 
-**Remaining:** accessibility and performance audit (8c), then the full pgTAP/E2E/security run (8d).
+**Done (8c, accessibility and performance automation):** `e2e/a11y.spec.ts` runs axe (WCAG 2.1 A/AA + best-practice) on home, sign-in, privacy, the seeded laboratory directory/profile, price comparison and booking form, plus skip-link, route-change focus, keyboard and reduced-motion checks. `lighthouserc.json` gates mobile performance and accessibility at ≥90 on home, search and lab profile. The catalogue picker is now a real combobox/listbox, star ratings use roving-tabindex radios, and the audit's heading/table/live-region/action-name/contrast/focus-token gaps are fixed (ADR-023); five new Vitest cases cover the keyboard widgets. The suites are written but not executed locally (no browsers/Docker), and a human screen-reader spot check remains for 8d.
+
+**Remaining:** full pgTAP/E2E/Lighthouse/security run (8d), including dependency triage and a manual screen-reader pass over inline confirmation panels and multi-step booking transitions, which the automated suite cannot certify.
 
 **Gate:** Security checklist signed off; zero high/critical findings; axe violations = 0 on primary flows; all DoD items from PRD §7 met.
 

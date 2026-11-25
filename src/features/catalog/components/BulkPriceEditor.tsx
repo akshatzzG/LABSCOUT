@@ -96,15 +96,28 @@ export function BulkPriceEditor({ drafts, error, isSaving, onChange, onRemove, o
 
       <div className="overflow-x-auto rounded-card border border-ink-200 bg-surface">
         <table className="w-full min-w-[820px] border-collapse text-sm">
+          <caption className="sr-only">Editable price book rows</caption>
           <thead className="border-b border-ink-200 bg-ink-50">
             <tr>
-              <th className={`${HEADER} px-3 py-2`}>Test</th>
-              <th className={`${HEADER} px-3 py-2`}>Price (₹)</th>
-              <th className={`${HEADER} px-3 py-2`}>MRP (₹)</th>
-              <th className={`${HEADER} px-3 py-2`}>TAT (h)</th>
-              <th className={`${HEADER} px-3 py-2`}>Home</th>
-              <th className={`${HEADER} px-3 py-2`}>Listed</th>
-              <th className={`${HEADER} px-3 py-2`}>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                Test
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                Price (₹)
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                MRP (₹)
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                TAT (h)
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                Home
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
+                Listed
+              </th>
+              <th scope="col" className={`${HEADER} px-3 py-2`}>
                 <span className="sr-only">Actions</span>
               </th>
             </tr>

@@ -103,12 +103,13 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass on tracked source/config files (unrelated untracked workspace files are excluded) |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 181/181 passing across 25 files |
-| Production build | Pass — 229.5 KB gzip initial JS (react 100.7, supabase 59.2, data 35.6, app 34.0; CSS 10.4), under the 250 KB budget; M3–M7 routes are lazy chunks |
+| Vitest | 186/186 passing across 27 files |
+| Production build | Pass — 229.6 KB gzip initial JS (react 100.7, supabase 59.2, data 35.6, app 34.1; CSS 10.6), under the 250 KB budget; M3–M7 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
-| Playwright E2E | **Not run** — browsers not installed on this machine |
+| Playwright E2E | **Not run** — 33 tests written, including 11 accessibility checks; browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
-| Lighthouse (M5 gate: ≥90 perf/a11y on search and profiles, mobile) | **Not run** — needs a running app and browser |
+| Lighthouse (≥90 perf/a11y on home, search and lab profile, mobile) | **Not run** — `lighthouserc.json` is configured; needs a running app and Chrome |
+| Dependency audit | Production tree clean; 7 dev-only advisories (2 critical, 5 moderate) in the Vitest chain, queued for 8d triage |
 
 The outstanding checks are blocked by local tooling, not by known defects. Run them before M8 / launch:
 
@@ -117,6 +118,8 @@ npx playwright install chromium && npm run e2e
 # install Docker Desktop, then:
 npm run db:start && npm run db:reset && npm run db:test
 E2E_SUPABASE=1 npm run e2e
+# with the local stack and the E2E VITE_* values available at build time:
+npm run build && npm run lighthouse
 ```
 
 ## Repository layout
@@ -132,7 +135,7 @@ supabase/
   migrations/   forward-only SQL migrations
   functions/    service-role Edge Functions (notification-outbox-drain)
   tests/        pgTAP suites (including engagement.test.sql)
-e2e/            Playwright specs and helpers (TOTP enrolment for admin flows)
+e2e/            Playwright specs and helpers (axe audits, keyboard/reduced-motion checks, TOTP enrolment)
 docs/           architecture and product documentation
 ```
 

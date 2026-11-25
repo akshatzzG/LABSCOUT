@@ -151,6 +151,7 @@ export function LabBookingsPage() {
                             isLoading={
                               transition.isPending && pendingAction?.bookingId === booking.id
                             }
+                            aria-label={`Confirm booking ${booking.booking_number}`}
                             onClick={() => void act(booking.id, 'confirmed')}
                           >
                             Confirm
@@ -158,6 +159,7 @@ export function LabBookingsPage() {
                           <Button
                             size="sm"
                             variant="secondary"
+                            aria-label={`Reject booking ${booking.booking_number}`}
                             onClick={() => startReasonedAction(booking.id, 'rejected')}
                           >
                             Reject
@@ -172,6 +174,7 @@ export function LabBookingsPage() {
                             isLoading={
                               transition.isPending && pendingAction?.bookingId === booking.id
                             }
+                            aria-label={`Complete booking ${booking.booking_number}`}
                             onClick={() => void act(booking.id, 'completed')}
                           >
                             Complete
@@ -180,6 +183,7 @@ export function LabBookingsPage() {
                             <Button
                               size="sm"
                               variant="secondary"
+                              aria-label={`Cancel booking ${booking.booking_number}`}
                               onClick={() => startReasonedAction(booking.id, 'cancelled')}
                             >
                               Cancel

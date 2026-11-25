@@ -1,6 +1,6 @@
 import { FlaskConical, MapPin } from 'lucide-react';
-import { useState } from 'react';
-import { Link, Outlet, useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 
 import { Button, ButtonLink, useToast } from '@/components/ui';
 import { signOut } from '@/features/auth/api/account';
@@ -14,7 +14,19 @@ export function PublicLayout() {
   const { status } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const previousPath = useRef(location.pathname);
+
+  // Client-side navigation does not reset focus. Move it to the page landmark
+  // so keyboard and screen-reader users start at the new page, but leave the
+  // initial load alone so the skip link remains the first tab stop.
+  useEffect(() => {
+    if (previousPath.current === location.pathname) return;
+    previousPath.current = location.pathname;
+    window.scrollTo(0, 0);
+    document.getElementById('main')?.focus();
+  }, [location.pathname]);
 
   async function handleSignOut() {
     setIsSigningOut(true);
@@ -124,7 +136,7 @@ export function PublicLayout() {
 
       <VerifyEmailBanner />
 
-      <main id="main" className="flex-1">
+      <main id="main" tabIndex={-1} className="flex-1">
         <Outlet />
       </main>
 

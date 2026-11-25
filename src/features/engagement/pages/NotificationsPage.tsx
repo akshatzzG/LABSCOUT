@@ -104,6 +104,7 @@ export function NotificationsPage() {
                     variant="ghost"
                     size="sm"
                     isLoading={markOne.isPending}
+                    aria-label={`Mark ${row.title} as read`}
                     onClick={() => void handleMarkOne(row.id)}
                   >
                     Mark read

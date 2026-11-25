@@ -105,11 +105,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       {createPortal(
-        <div
-          aria-live="polite"
-          aria-atomic="false"
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 sm:items-end"
-        >
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 sm:items-end">
           {toasts.map((item) => (
             <ToastItem key={item.id} toast={item} onDismiss={dismiss} />
           ))}

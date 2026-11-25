@@ -148,6 +148,7 @@ export function AdminReviewsPage() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    aria-label={`Hide review by ${review.authorName}`}
                     onClick={() => {
                       setHidden(review.id);
                       setNote('');
@@ -160,6 +161,7 @@ export function AdminReviewsPage() {
                   <Button
                     size="sm"
                     isLoading={moderate.isPending}
+                    aria-label={`Restore review by ${review.authorName}`}
                     onClick={() => void handleModerate(review.id, true)}
                   >
                     Restore review

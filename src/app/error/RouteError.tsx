@@ -18,6 +18,7 @@ export function RouteError() {
   return (
     <div className="container-page py-20">
       <EmptyState
+        headingLevel={1}
         title={isNotFound ? 'Page not found' : 'This page could not be displayed'}
         description={
           isNotFound

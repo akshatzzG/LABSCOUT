@@ -379,3 +379,23 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - Users with MFA factors may receive a challenge instead of a new session from password sign-in. The UI fails closed with `REAUTH_REQUIRED` rather than calling the RPC with the old token.
 - Account erasure still revokes every session and MFA factor, and the ADR-021 trigger still appends the audit row.
 
+---
+
+## ADR-023 — Automated accessibility gates plus explicit keyboard semantics
+
+**Status:** Accepted
+
+**Context.** The M8 gate required WCAG 2.1 A/AA coverage, a mobile Lighthouse threshold, and a keyboard/focus pass. JSX lint rules and a global focus-visible stylesheet were already present, but they cannot prove that a rendered page is navigable, that a custom picker behaves like a combobox, or that client-side navigation resets focus. Screen-reader testing also cannot be automated, so the remaining risk must be named rather than implied away.
+
+**Decision.**
+- Add `@axe-core/playwright` to Playwright and fail on every WCAG 2.1 A/AA and best-practice violation on home, sign-in, privacy and the seeded public discovery/booking pages. Add executable keyboard, focus-visible, route-change-focus and reduced-motion assertions alongside the axe checks.
+- Add `@lhci/cli` with `lighthouserc.json`: mobile performance and accessibility must each score at least 0.90 on home, search and a laboratory profile; best-practices and SEO are warnings. Reports are written to the ignored `reports/` directory.
+- Implement WAI-ARIA semantics where the UI is custom rather than native: route changes move focus to `<main id="main" tabIndex={-1}>` (initial load remains untouched so the skip link is first), the catalogue picker is a real combobox/listbox with `aria-activedescendant`, and star ratings use roving-tabindex radio behaviour.
+- Fix systemic semantics that axe and the audit found: single live-region strategy for toasts, full-page `h1` states, scoped/captioned tables, item-specific action names, an accessible data table behind the SVG chart, AA text/focus tokens, and the previously undefined status colour shades.
+
+**Consequences.**
+- Axe and Lighthouse are development-only tools; the initial JS budget in ADR-013 is unchanged.
+- The suites are written but cannot be executed on this machine (no Playwright browsers or Docker). Documentation must say so until the 8d run proves them green.
+- Automated tools do not replace a human screen-reader pass; that remains an explicit 8d task.
+- The audit found pre-existing dev-only npm advisories in the Vitest chain, including two critical ones. Production dependencies audit clean; the dev advisories are triaged separately in 8d rather than silently accepted here.
+

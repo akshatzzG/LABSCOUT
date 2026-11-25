@@ -222,7 +222,7 @@ Not logged anywhere: patient phone numbers, addresses, free-text complaint bodie
 | Storage | Policy tests for upload/read across tenants | CI |
 | Frontend | Playwright: guard bypass attempts (direct URL to `/admin`, `/lab`), expired session behaviour | CI |
 | Input | Fuzz RPC payloads (property-based with fast-check) | CI (nightly) |
-| Dependency | `npm audit` + Dependabot | CI (non-blocking, triaged weekly) |
+| Dependency | `npm audit` + Dependabot. Production tree is clean; 7 dev-only advisories (2 critical, 5 moderate) in the Vitest chain are queued for 8d triage | CI (non-blocking, triaged weekly) |
 | Manual | OWASP ZAP baseline against staging before launch | Pre-release |
 
 ## 13. Incident response (MVP runbook)
