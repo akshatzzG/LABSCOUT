@@ -627,7 +627,7 @@ create index audit_entity_idx on public.audit_logs (entity_type, entity_id, crea
 create index audit_actor_idx  on public.audit_logs (actor_id, created_at desc);
 ```
 
-Written by `SECURITY DEFINER` RPCs through `private.write_audit(...)`: laboratory creation, submission, every verification decision, suspend / reinstate / archive, every canonical category and test change, every price-book insert, price change, merge and deletion, booking status transitions, review submission/moderation, complaint submission/assignment/status changes, and staff invite/role/active changes. Role grants and account anonymisation are still not audited (accepted gaps). `before/after` contain changed fields only, with no patient contact data. No client role has `INSERT`; admins have `SELECT` only.
+Written by `SECURITY DEFINER` RPCs through `private.write_audit(...)`: laboratory creation, submission, every verification decision, suspend / reinstate / archive, every canonical category and test change, every price-book insert, price change, merge and deletion, booking status transitions, review submission/moderation, complaint submission/assignment/status changes, staff invite/role/active changes, role grants/revocations and account erasure. The last two are table-level triggers, so a new provisioning or deletion path cannot skip the record. `actor_role` is null for system actors (no JWT) instead of being mislabelled as a patient. `before/after` contain changed fields only, with no patient contact data. No client role has `INSERT`; admins have `SELECT` only. Signed-URL document views remain outside `audit_logs` (storage API concern).
 
 ### 4.17 Supporting tables
 
@@ -734,6 +734,8 @@ Terminal states are immutable: the matrix has no outgoing edges, and a trigger r
 | `get_admin_dashboard()` | invoker | Admin-only live platform counts and SLA queues |
 
 All definer functions start with `set search_path = ''` and use fully qualified names. Every one begins with explicit authorization; `security definer` bypasses RLS, so the function *is* the policy. Admin writes — including the existing verification, suspension and catalogue merge RPCs — now call `private.require_admin()`, which checks the global role **and** that the JWT carries `aal = 'aal2'`. Dashboard functions are `security invoker` and raise `AUTH_REQUIRED`/`FORBIDDEN` before returning aggregates.
+
+Rate limits are enforced in the same layer. `private.rate_limit_counters` holds one sliding-window row per `(scope, user)`; `private.rate_limit(scope, limit, window)` upserts that row atomically and raises `RATE_LIMITED: <scope>` over the cap. Reviews (5/day) and complaints (3/day) are capped by BEFORE INSERT triggers, so even a future write path that skips the RPC is covered. Bookings keep their M6 advisory-lock counter (10/h plus 3 open) rather than the shared table; both are race-free, and the difference is documented in `SECURITY.md` (ADR-021).
 
 Every RPC that creates patient-visible records must call `private.require_verified_email()` first; it raises `AUTH_REQUIRED` when there is no session and `EMAIL_UNVERIFIED` when GoTrue has not confirmed the address. It is not executable by clients, only by the wrappers.
 
@@ -964,6 +966,8 @@ create policy bookings_admin_read on public.bookings
 | `audit_row_change()` | trigger fn | Write `audit_logs` for configured tables |
 | `private.has_admin_mfa()` / `private.require_admin()` | helpers | Enforce AAL2 on every admin write |
 | `refresh_lab_rating()` | trigger on `reviews` | Recompute aggregates from source |
+| `private.rate_limit()` / `rate_limit_patient_write()` | internal helper + BEFORE INSERT triggers | Atomic per-user daily caps on reviews (5) and complaints (3) |
+| `audit_role_change()` / `audit_account_erasure()` | triggers on `user_roles` / `profiles` | Audit role grants and account anonymisation |
 | `get_patient_dashboard()` / `get_lab_dashboard(uuid)` / `get_admin_dashboard()` | invoker functions | Live portal aggregates, no mock rows |
 | `get_lab_reviews(uuid, integer)` | invoker function | Public visible-review feed |
 | `submit_review()` / `moderate_review()` | definer RPCs | Completed-booking gate and AAL2 moderation |
@@ -989,6 +993,7 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 | `20261118090650_search` | M5: test summary view, replacement lab card view, three public search RPCs, grants |
 | `20261118090700_bookings` | M6: `app_settings`, notifications + outbox, bookings/items/history, state machine, `create_booking`, `transition_booking`, outbox claim/mark RPCs, RLS, optional `pg_cron` sweep |
 | `20261118090800_engagement` | M7: AAL2 admin gate, reviews + rating trigger, complaints, staff RPCs, notification centre, Realtime publication, dashboard aggregates, RLS/grants/audit |
+| `20261125110000_hardening` | M8: shared rate limiter, review/complaint caps, system-actor audit roles, role-grant and erasure audit triggers |
 | `20261118091000_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.

@@ -86,7 +86,7 @@ grant execute on function tests.create_auth_user(uuid, text, jsonb, boolean) to 
 grant execute on function tests.as_user(uuid, text) to authenticated;
 grant execute on function tests.as_anon() to authenticated;
 
-select plan(53);
+select plan(61);
 
 create temp table ctx (
   key text primary key,
@@ -623,6 +623,72 @@ select is(
   (select (public.get_patient_dashboard() ->> 'unread_count')::int),
   0,
   'inbox unread count drops to zero'
+);
+
+-- -----------------------------------------------------------------------------
+-- 12. M8 hardening: shared limiter and the last audit gaps
+-- -----------------------------------------------------------------------------
+-- Superuser can call the internal helpers directly; the JWT claims set by the
+-- previous tests.as_user call remain in force, so auth.uid() is patient 1.
+reset role;
+
+select lives_ok(
+  $sql$ select private.rate_limit('hardening.probe', 2, interval '1 hour') $sql$,
+  'first rate-limit probe is allowed'
+);
+select lives_ok(
+  $sql$ select private.rate_limit('hardening.probe', 2, interval '1 hour') $sql$,
+  'second rate-limit probe is allowed'
+);
+select throws_ok(
+  $sql$ select private.rate_limit('hardening.probe', 2, interval '1 hour') $sql$,
+  'P0001',
+  'RATE_LIMITED: hardening.probe',
+  'third rate-limit probe is rejected'
+);
+
+select ok(
+  exists (
+    select 1 from private.rate_limit_counters
+     where scope = 'review.submit'
+       and subject = '20000000-0000-4000-8000-000000000001'
+  ),
+  'review submission passes through the shared limiter'
+);
+select ok(
+  exists (
+    select 1 from private.rate_limit_counters
+     where scope = 'complaint.submit'
+       and subject = '20000000-0000-4000-8000-000000000001'
+  ),
+  'complaint submission passes through the shared limiter'
+);
+select ok(
+  exists (
+    select 1 from public.audit_logs
+     where action = 'role.grant'
+       and entity_id = '20000000-0000-4000-8000-000000000001'
+       and after ->> 'role' = 'patient'
+  ),
+  'the signup role grant is audited'
+);
+
+select tests.create_auth_user(
+  '20000000-0000-4000-8000-000000000099',
+  'erase-hardening@labscout.test'
+);
+select tests.as_user('20000000-0000-4000-8000-000000000099');
+select lives_ok(
+  'select public.delete_my_account()',
+  'account erasure still succeeds'
+);
+select ok(
+  exists (
+    select 1 from public.audit_logs
+     where action = 'account.erase'
+       and entity_id = '20000000-0000-4000-8000-000000000099'
+  ),
+  'account erasure writes an audit row'
 );
 
 select * from finish();

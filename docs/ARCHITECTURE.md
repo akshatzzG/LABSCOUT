@@ -143,7 +143,7 @@ sequenceDiagram
   Q->>Q: invalidate dashboard, reviews, complaints, labs
 ```
 
-Reviews and complaints are written only by definer RPCs; direct tables are `SELECT`-only for client roles. Dashboard functions are `security invoker`, so tenancy is checked by RLS and an explicit membership/admin guard before any aggregate runs. Realtime is an optimisation: an RLS-filtered channel invalidates the same query keys that a normal refetch uses, so a disconnected socket does not lie to the user (ADR-020). The 30-day chart is a hand-rolled SVG derived from the RPC's daily series; no chart library ships in the initial bundle.
+Reviews and complaints are written only by definer RPCs; direct tables are `SELECT`-only for client roles. BEFORE INSERT triggers apply the shared daily rate limit to those tables, and AFTER triggers audit role changes and account erasure, so a future write path cannot skip either control (ADR-021). Dashboard functions are `security invoker`, so tenancy is checked by RLS and an explicit membership/admin guard before any aggregate runs. Realtime is an optimisation: an RLS-filtered channel invalidates the same query keys that a normal refetch uses, so a disconnected socket does not lie to the user (ADR-020). The 30-day chart is a hand-rolled SVG derived from the RPC's daily series; no chart library ships in the initial bundle.
 
 ## 5. API surface strategy
 
@@ -323,3 +323,4 @@ Full ADRs in `ADR.md`. Summary:
 | 018 | Booking slots come from lab hours in Asia/Kolkata; SLA/cutoff live in public app settings |
 | 019 | Admin MFA is enforced by an AAL2 assertion in Postgres; enrolment UI is only the onboarding path |
 | 020 | Engagement dashboards are live invoker-rights aggregates; Realtime is an optimisation and charts are hand-rolled SVG |
+| 021 | Rate limits and the last audit rows are enforced by table triggers in Postgres, not by RPC discipline |

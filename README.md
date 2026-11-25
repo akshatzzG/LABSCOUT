@@ -158,6 +158,7 @@ docs/           architecture and product documentation
 - Admin writes require `aal2`: `private.require_admin()` gates every privileged RPC, and the remaining direct admin write policies on the canonical catalogue and `app_settings` use the same helper. Admin read policies stay `aal1`; the TOTP enrolment page is at `/admin/security`.
 - Reviews require a verified email and the patient's own `completed` booking (checked inside `submit_review`, not just in the UI). Moderation, complaint triage and staff mutations are definer RPCs with audit rows; a lab member's dashboard RPC refuses another lab's id.
 - Public review feeds come from an invoker-rights `get_lab_reviews()` RPC with no PII. Notification Realtime uses a `user_id` filter and RLS; the ordinary TanStack Query cache remains authoritative if a channel drops.
+- Reviews and complaints are rate-limited by BEFORE INSERT triggers over an atomic per-user counter (5/day and 3/day); role grants and account erasure are audit triggers, so a future write path cannot skip either control (ADR-021).
 
 ## Contributing
 

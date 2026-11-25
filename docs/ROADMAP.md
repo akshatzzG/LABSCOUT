@@ -200,7 +200,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **Gate:** Each dashboard renders real aggregates (no mock data) and has empty/loading/error states. Review cannot be submitted before `completed`. Staff member of Lab A cannot open Lab B's console (E2E + RLS test).
 
-**Status:** migration, `supabase/tests/engagement.test.sql` (53 assertions), `e2e/engagement.spec.ts`, UI, schemas/hooks and updated admin E2E flows are written. AAL2 fixtures were added to the older pgTAP suites, and isolated seeded admin accounts let parallel E2E tests enrol separate TOTP factors. `npm run verify` is green and the initial JS stays under the 250 KB gzip budget. **The pgTAP suite and E2E flows have not been executed** (no Docker, no Playwright browsers); the SQL was checked structurally with a static block-balance pass only.
+**Status:** migration, `supabase/tests/engagement.test.sql` (61 assertions after the M8 hardening additions), `e2e/engagement.spec.ts`, UI, schemas/hooks and updated admin E2E flows are written. AAL2 fixtures were added to the older pgTAP suites, and isolated seeded admin accounts let parallel E2E tests enrol separate TOTP factors. `npm run verify` is green and the initial JS stays under the 250 KB gzip budget. **The pgTAP suite and E2E flows have not been executed** (no Docker, no Playwright browsers); the SQL was checked structurally with a static block-balance pass only.
 
 **Risks:** Aggregate query cost (materialise only if p95 > 400 ms on real data); TOTP secrets cannot be re-displayed after enrolment, so E2E requires `db:reset`; Realtime is an optimisation and must never be the only path to notification data.
 
@@ -214,6 +214,10 @@ Effort figures are indicative engineer-days for a single experienced developer a
 - Security: full pgTAP deny-suite, ZAP baseline on staging, CSP verification, dependency triage, secret scan.
 - Error/empty/loading state audit across every route.
 - Documentation: README, ARCHITECTURE, DATABASE_SCHEMA, SECURITY, API_DOCUMENTATION, DEPLOYMENT, CONTRIBUTING finalised.
+
+**In progress (8a, database hardening):** `20261125110000_hardening` adds the shared atomic rate limiter (reviews 5/day, complaints 3/day via BEFORE INSERT triggers), audits role grants and account erasure, and stops labelling system actions as patients. ADR-021 records the trigger-based approach; `SECURITY.md` now distinguishes this from the M6 booking counter. pgTAP coverage grew to 61 assertions. Still unexecuted locally (no Docker).
+
+**Remaining:** password re-authentication for destructive actions (8b), accessibility and performance audit (8c), then the full pgTAP/E2E/security run (8d).
 
 **Gate:** Security checklist signed off; zero high/critical findings; axe violations = 0 on primary flows; all DoD items from PRD §7 met.
 

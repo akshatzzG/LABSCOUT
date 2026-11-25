@@ -164,19 +164,19 @@ Specific rules:
 | Surface | Limit | Mechanism |
 |---|---|---|
 | Auth (signup/login/reset) | Supabase built-in (30/h/IP for signup, 60/h for token) | GoTrue config |
-| `create_booking` | 10/h/user, 3 open bookings | `private.rate_limit()` (table + window counter, atomic upsert) |
-| Reviews | 5/day/user | **Not wired yet** — M7 enforces one review per completed booking but does not call `private.rate_limit()`; tracked for the M8 hardening migration |
-| Complaints | 3/day/user | **Not wired yet** — M7 validates and audits submissions but does not call `private.rate_limit()`; tracked for M8 |
+| `create_booking` | 10/h/user, 3 open bookings | Atomic advisory-lock counter inside `create_booking` (M6); still race-free, but it does not share the table below |
+| Reviews | 5/day/user | `private.rate_limit()` via a BEFORE INSERT trigger on `reviews` (M8) |
+| Complaints | 3/day/user | `private.rate_limit()` via a BEFORE INSERT trigger on `complaints` (M8) |
 | Search | 120/min/IP | Edge/CDN rule |
 | Document upload | 20/day/lab | storage policy + counter |
 
-`private.rate_limit(p_key text, p_limit int, p_window interval) returns void` raises `RATE_LIMITED` and is called inside the definer RPC — so it cannot be bypassed by hitting PostgREST directly.
+`private.rate_limit(p_scope text, p_limit int, p_window interval) returns void` raises `RATE_LIMITED: <scope>` from an atomic upsert on `private.rate_limit_counters` (one row per scope/user). It is called by BEFORE INSERT triggers, so a future write path cannot bypass the cap by skipping the RPC. Rejected attempts still consume a slot. The counters are internal: no API role has a grant on the table or function.
 
 ## 9. Audit logging
 
 Implemented today: laboratory creation, submission, every verification decision (`verification.approved`, `.rejected`, `.changes_requested`), laboratory suspend / reinstate / archive, every canonical category and test change (`test_category.*`, `diagnostic_test.*`), and every price-book change (`lab_test.created`, `.price_changed`, `.updated`, `.merged`, `.deleted`) plus package create/update. Canonical and price audits are written by triggers rather than by the RPC, so every write path is covered.
 
-Booking transitions (M6), review submission/moderation, complaint submission/assignment/status changes and staff invite/role/active changes (M7) are now written through `private.write_audit(...)`. Still not wired: role grants, document access (the storage provider keeps access logs, but there is no row in `audit_logs` per view), and account anonymisation (accepted gap, ADR-014).
+Booking transitions (M6), review submission/moderation, complaint submission/assignment/status changes and staff invite/role/active changes (M7), plus role grants/revocations and account erasure (M8) are written through `private.write_audit(...)` or table-level triggers that call it. System actors (no JWT) now get a null `actor_role` instead of being mislabelled as patients. Still not wired: per-document signed-URL views — the storage provider keeps access logs, but there is no row in `audit_logs` per view.
 
 Not logged anywhere: patient phone numbers, addresses, free-text complaint bodies (ids only). Audit rows are immutable: `authenticated` has `SELECT` for admins only, there is no `INSERT` grant, and no `UPDATE`/`DELETE` policy exists. Retention target is 3 years.
 
@@ -244,6 +244,5 @@ Not logged anywhere: patient phone numbers, addresses, free-text complaint bodie
 | Account deletion does not re-prompt for the password | A stolen session can destroy an account; it cannot recover or transfer one. Re-authentication is M8 work, recorded in ADR-014 | M8 hardening |
 | Admin session still usable for reads at `aal1` | Read policies stay available so an admin can reach the enrolment page; only writes require `aal2`. A phished password cannot mutate data | Revisit if read-only admin data becomes sensitive |
 | MFA challenge secret cannot be re-displayed | A verified factor hides its secret; a locked-out admin needs a provider-side reset or a fresh local database | Add a recovery flow before launch |
-| Reviews/complaints lack per-user rate limits | M7 enforces ownership, completion and one-review-per-booking, but not the documented daily caps; abuse would be noisy rather than privilege-escalating | M8 hardening migration |
-| Account erasure writes no audit row | `audit_logs` landed in M3, after erasure shipped; adding the row belongs with the audit retention policy | M8 |
+| Document views are not individually audited | Signed URLs are served by the storage API, which never reads the row through Postgres; provider access logs are the only trail | Before regulated customers |
 | A pre-erasure access token remains valid for up to 1h | JWT lifetime is platform-wide; refresh tokens are revoked immediately | Platform decision |

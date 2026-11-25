@@ -339,3 +339,23 @@ The obvious implementation is an Edge Function holding the service-role key and 
 - Realtime can be unavailable without hiding data; updates may arrive on the next query refetch instead.
 - Adding a metric means changing the SQL function, its TypeScript return type and the page's loading/empty/error states together. The SVG chart must stay accessible (labelled bars/table alternative) as it grows.
 
+---
+
+## ADR-021 — Rate limits and the last audit rows live in table triggers
+
+**Status:** Accepted
+
+**Context.** `SECURITY.md` documented a `private.rate_limit()` helper from M1, but M6 implemented the booking cap inline with an advisory lock and M7 shipped reviews and complaints without any daily cap. The client cannot be trusted to throttle: PostgREST RPCs are directly callable. Audit logging had a similar gap — role grants and account erasure were labelled as accepted gaps even though both are database writes.
+
+**Decision.**
+- `private.rate_limit_counters` stores one sliding-window row per `(scope, user)`. `private.rate_limit(scope, limit, window)` upserts it atomically (the row lock makes concurrent calls race-free), resets the window when it has elapsed and raises `RATE_LIMITED: <scope>` over the cap. Rejected attempts consume a slot.
+- Reviews (5/day) and complaints (3/day) are capped by BEFORE INSERT triggers, not by calls inside `submit_review`/`submit_complaint`. A future write path that skips the RPC is still capped. Service/system writes with no JWT are skipped rather than rejected.
+- `create_booking()` keeps its M6 advisory-lock counter (10/h, 3 open). Refactoring a committed, concurrency-tested RPC to use the new table would add risk without changing behaviour; the two mechanisms are both database-side and race-free.
+- Role grants/revocations and account erasure are audited by AFTER triggers on `user_roles` and `profiles`. `private.write_audit()` now records a null `actor_role` when there is no JWT subject, instead of mislabelling system actions as patients.
+
+**Consequences.**
+- The documented limits are now real and testable in SQL; pgTAP probes the helper and asserts that review/complaint inserts consume separate counters.
+- A blocked action still increments its counter, so a caller cannot get unlimited attempts by sending invalid payloads that never reach the insert.
+- Internal counter rows are never exposed to API roles. They grow one row per active user per scope and need no purge job.
+- Signed-URL document views remain unaudited: the storage API serves them without a SQL row read. Provider access logs are the only trail, and the risk is documented rather than hidden.
+
