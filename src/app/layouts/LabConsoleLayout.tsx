@@ -87,6 +87,12 @@ export function LabConsoleLayout() {
               Overview
             </NavLink>
             <NavLink
+              to={`/lab/${laboratory.id}/analytics`}
+              className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
+            >
+              Analytics
+            </NavLink>
+            <NavLink
               to={`/lab/${laboratory.id}/profile`}
               className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
             >
@@ -121,6 +127,24 @@ export function LabConsoleLayout() {
               className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
             >
               Verification
+            </NavLink>
+            <NavLink
+              to={`/lab/${laboratory.id}/reviews`}
+              className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
+            >
+              Reviews
+            </NavLink>
+            <NavLink
+              to={`/lab/${laboratory.id}/complaints`}
+              className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
+            >
+              Complaints
+            </NavLink>
+            <NavLink
+              to={`/lab/${laboratory.id}/staff`}
+              className={({ isActive }) => (isActive ? `${TAB} ${ACTIVE_TAB}` : TAB)}
+            >
+              Staff
             </NavLink>
           </nav>
         </div>

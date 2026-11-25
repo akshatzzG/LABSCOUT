@@ -544,7 +544,7 @@ create table public.reviews (
 create index reviews_lab_idx on public.reviews (laboratory_id, created_at desc) where is_visible;
 ```
 
-Insert policy requires the referenced booking to be `completed` and owned by `auth.uid()`. A trigger recomputes `laboratories.rating_avg/rating_count` on insert/update/visibility change — denormalised for search sorting, recomputed from source every time (no incremental drift).
+Writes go through `submit_review(uuid, smallint, text)`: verified email, patient ownership of the booking and `bookings.status = 'completed'` are all checked inside the `SECURITY DEFINER` RPC with the booking row locked; `unique (booking_id)` gives one review per booking. `moderate_review(uuid, boolean, text)` is an AAL2-admin RPC; hiding requires a ≥10-character reason and notifies the author. `private.refresh_lab_rating()` recomputes `laboratories.rating_avg/rating_count` from source on insert/update/visibility change — denormalised for search sorting, never incremented (no drift). Public profiles read `get_lab_reviews(uuid, integer)`, a `security invoker` function that returns only visible reviews for verified, non-archived labs and no patient identifiers.
 
 ### 4.14 `notifications` + `notification_outbox`
 
@@ -581,7 +581,7 @@ create index outbox_pending_idx on public.notification_outbox (scheduled_at)
   where status in ('pending','failed');
 ```
 
-No policy grants `authenticated` access to the outbox — it is service-role only. Realtime is enabled on `notifications` with a filter on `user_id=eq.{uid}` (Realtime respects RLS for Postgres changes).
+No policy grants `authenticated` access to the outbox — it is service-role only. `supabase/config.toml` enables Realtime locally and the M7 migration adds `public.notifications` to `supabase_realtime` idempotently. The client subscribes with `user_id=eq.{uid}`; Realtime respects RLS for Postgres changes and the TanStack Query cache remains valid if a channel drops.
 
 M6 moved these two tables forward from the old engagement migration because every booking transition enqueues notifications atomically. The drain path is `private.claim_outbox()` → public service-role wrappers (`claim_notification_outbox`, `mark_notification_outbox_sent`, `mark_notification_outbox_failed`) → the `notification-outbox-drain` Edge Function. `verify_jwt = true` and an explicit check of the service-role `Authorization` header run before any claim, so an anon-key request cannot drain the queue even if PostgREST exposes `public`. The function uses Resend and retries with backoff after five attempts move a row to `dead`.
 
@@ -605,6 +605,8 @@ create table public.complaints (
 create index complaints_status_idx on public.complaints (status, created_at);
 ```
 
+`submit_complaint(jsonb)` requires a verified email, validates subject (5–200), description (20–4000) and any named lab or booking, and refuses a lab that is not listed. `assign_complaint(uuid, uuid)` and `set_complaint_status(uuid, complaint_status, text)` are AAL2-admin RPCs: assignment moves `open → under_review`, closing requires a ≥10-character resolution, and every action writes an audit row plus a patient notification.
+
 ### 4.16 `audit_logs` (append-only, admin-read)
 
 ```sql
@@ -625,7 +627,7 @@ create index audit_entity_idx on public.audit_logs (entity_type, entity_id, crea
 create index audit_actor_idx  on public.audit_logs (actor_id, created_at desc);
 ```
 
-Written by `SECURITY DEFINER` RPCs through `private.write_audit(...)`: laboratory creation, submission, every verification decision, suspend / reinstate / archive, every canonical category and test change, and every price-book insert, price change, merge and deletion. Booking, complaint and role-change audit rows arrive with the milestones that own those writes. `before/after` contain changed fields only, with no patient contact data. No client role has `INSERT`; admins have `SELECT` only.
+Written by `SECURITY DEFINER` RPCs through `private.write_audit(...)`: laboratory creation, submission, every verification decision, suspend / reinstate / archive, every canonical category and test change, every price-book insert, price change, merge and deletion, booking status transitions, review submission/moderation, complaint submission/assignment/status changes, and staff invite/role/active changes. Role grants and account anonymisation are still not audited (accepted gaps). `before/after` contain changed fields only, with no patient contact data. No client role has `INSERT`; admins have `SELECT` only.
 
 ### 4.17 Supporting tables
 
@@ -713,16 +715,25 @@ Terminal states are immutable: the matrix has no outgoing edges, and a trigger r
 | `submit_laboratory_for_verification(lab_id uuid, documents jsonb)` | definer | Validate storage metadata + completeness → new version, `pending_verification` |
 | `review_laboratory_verification(verification_id uuid, decision verification_status, note text)` | definer | Admin decision (note ≥ 20 chars) + lab status sync + audit |
 | `admin_set_laboratory_status(lab_id uuid, status laboratory_status, note text)` | definer | Suspend / reinstate / archive with a reason and audit row |
-| `invite_lab_member(lab_id uuid, email citext, role lab_member_role)` | definer | Owner-only; deferred to M7 |
-| `transfer_lab_ownership(lab_id uuid, new_owner uuid)` | definer | Atomic owner swap; deferred to M7 |
-| `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe |
+| `invite_lab_member(lab_id uuid, email text, role lab_member_role)` | definer | Owner-only; adds an existing verified user and notifies them |
+| `set_lab_member_role(lab_id uuid, user uuid, role lab_member_role)` | definer | Owner-only role change; ownership transfer is out of MVP |
+| `set_lab_member_active(lab_id uuid, user uuid, active boolean)` | definer | Owner-only access toggle; M3 trigger protects the last active owner |
+| `merge_diagnostic_tests(source uuid, target uuid)` | definer | Admin dedupe (AAL2) |
 | `delete_my_account()` | definer | Anonymise profile, ban the auth user, revoke every session, retain bookings |
 | `search_test_offers(...)` | invoker | Filtered, paginated price comparison |
 | `search_laboratories(...)` | invoker | Filtered, paginated lab directory |
-| `lab_dashboard_stats(lab_id uuid)` | definer | Aggregates for owner console |
-| `admin_platform_metrics()` | definer | Admin dashboard |
+| `submit_review(booking_id uuid, rating smallint, comment text)` | definer | One review per completed booking owned by the caller |
+| `moderate_review(review_id uuid, visible boolean, note text)` | definer, AAL2 admin | Hide/restore with a reason; recomputes rating and notifies author |
+| `get_lab_reviews(lab uuid, limit integer)` | invoker | Visible reviews for a verified lab, no patient PII |
+| `submit_complaint(payload jsonb)` | definer | Verified patient submission with lab/booking checks and admin alerts |
+| `assign_complaint(complaint_id uuid, assignee uuid)` | definer, AAL2 admin | Assign to an admin; moves open → under_review |
+| `set_complaint_status(complaint_id uuid, status complaint_status, resolution text)` | definer, AAL2 admin | Close/dismiss with a written resolution or update status |
+| `mark_all_notifications_read()` | definer | Mark the caller's unread notifications read |
+| `get_patient_dashboard()` | invoker | Live patient booking/review/notification/complaint counts |
+| `get_lab_dashboard(lab uuid)` | invoker | Membership-checked live lab aggregates and 30-day series |
+| `get_admin_dashboard()` | invoker | Admin-only live platform counts and SLA queues |
 
-All definer functions start with `set search_path = ''` and use fully qualified names. Every one begins with explicit authorization; `security definer` bypasses RLS, so the function *is* the policy.
+All definer functions start with `set search_path = ''` and use fully qualified names. Every one begins with explicit authorization; `security definer` bypasses RLS, so the function *is* the policy. Admin writes — including the existing verification, suspension and catalogue merge RPCs — now call `private.require_admin()`, which checks the global role **and** that the JWT carries `aal = 'aal2'`. Dashboard functions are `security invoker` and raise `AUTH_REQUIRED`/`FORBIDDEN` before returning aggregates.
 
 Every RPC that creates patient-visible records must call `private.require_verified_email()` first; it raises `AUTH_REQUIRED` when there is no session and `EMAIL_UNVERIFIED` when GoTrue has not confirmed the address. It is not executable by clients, only by the wrappers.
 
@@ -844,9 +855,9 @@ Distance is a haversine expression over the primary address coordinates, compute
 | Table | anon | patient | lab member | admin |
 |---|---|---|---|---|
 | profiles | – | S/U own (name, phone, avatar, city) | S/U own | S all |
-| user_roles | – | S own | S own | S/I/D all |
+| user_roles | – | S own | S own | S all; no client writes |
 | laboratories | S verified only | S verified | S own labs; U profile columns only (status is RPC-only) | S/U all |
-| laboratory_members | – | S own rows | S same-lab | S/I/U/D all |
+| laboratory_members | – | S own rows | S same-lab | S all; staff writes via owner-only RPC |
 | laboratory_addresses | S of verified labs | S of verified labs | S own; U via RPC | S of verified labs; U via RPC |
 | laboratory_verifications | – | – | S own lab | S all; writes via RPC |
 | laboratory_documents | – | – | S own lab | S all |
@@ -858,10 +869,10 @@ Distance is a haversine expression over the primary address coordinates, compute
 | bookings | – | S own; I via RPC only | S lab; U **never** (RPC only) | S all; U never |
 | booking_items | – | S own booking | S lab booking | S all |
 | booking_status_history | – | S own booking | S lab booking | S all |
-| reviews | S visible | S visible; I own completed booking | S own lab | S/I/U/D all |
+| reviews | S visible | S visible + own hidden; writes via RPC | S own lab | S all; writes via AAL2 RPC |
 | notifications | – | S/U own (read_at) | S/U own | S all |
 | notification_outbox | – | – | – | – (service role) |
-| complaints | – | S/I own | S about own lab | S/U all |
+| complaints | – | S own; writes via RPC | S about own lab | S all; writes via AAL2 RPC |
 | audit_logs | – | – | – | S only (written by definer RPCs; no client INSERT) |
 | lab_operating_hours | S verified labs | S verified labs | S own; writes via RPC | S of verified labs |
 | app_settings | S public keys | S public keys | S public keys | S/I/U all |
@@ -872,6 +883,7 @@ Notes on the M4 rows:
 - `laboratory_tests`, `test_packages` and `package_tests` grant `SELECT` only. Every write is a `SECURITY DEFINER` RPC starting with `private.require_lab_manager`, so revocation and manager checks cannot be bypassed by calling PostgREST directly.
 - Public `SELECT` policies on the price book require an active canonical test and a `verified`, non-archived laboratory. A draft or suspended lab's prices never leak to `anon`.
 - M5 notes: the three public search RPCs are `security_invoker`, so the matrix above applies unchanged to every result. `v_public_test_summaries` and `v_public_laboratory_cards` grant `SELECT` only. No new table is introduced for discovery. Package and lab-profile pages read the same RLS-protected tables as the RPCs, so suspending a laboratory removes its profile, prices, packages and search hits in one transaction.
+- M7 notes: no client role has direct write access to `reviews`, `complaints`, `laboratory_members`, `bookings` or `booking_status_history`. Anon may read only visible reviews. A patient can read their own hidden review but cannot change visibility; a lab member can read all reviews for their lab. Staff management writes are owner-only definer RPCs, and the last-active-owner trigger is independent of the UI.
 
 Helper functions (schema `private`, not exposed by PostgREST):
 
@@ -899,9 +911,18 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from auth.users
                  where id = auth.uid() and email_confirmed_at is not null);
 $$;
+
+create or replace function private.has_admin_mfa() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.is_admin() and coalesce(
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal', 'aal1'
+  ) = 'aal2';
+$$;
+
+-- private.require_admin() raises AUTH_REQUIRED, FORBIDDEN or MFA_REQUIRED.
 ```
 
-Policies call these helpers instead of sub-selecting `user_roles` inline — that is what prevents infinite recursion in RLS.
+Policies call these helpers instead of sub-selecting `user_roles` inline — that is what prevents infinite recursion in RLS. Admin **write** policies on canonical categories, canonical tests and `app_settings` use `has_admin_mfa()`; read policies stay on `is_admin()`.
 
 Representative policies:
 
@@ -941,7 +962,13 @@ create policy bookings_admin_read on public.bookings
 | `search_laboratories()` | public SQL fn, invoker | Filtered laboratory directory, one page + `total_count` |
 | `guard_booking_status()` | trigger on `bookings` | Allow status change only with `labscout.transition` session flag set by RPC |
 | `audit_row_change()` | trigger fn | Write `audit_logs` for configured tables |
-| `refresh_lab_rating()` | trigger on `reviews` | Recompute aggregates |
+| `private.has_admin_mfa()` / `private.require_admin()` | helpers | Enforce AAL2 on every admin write |
+| `refresh_lab_rating()` | trigger on `reviews` | Recompute aggregates from source |
+| `get_patient_dashboard()` / `get_lab_dashboard(uuid)` / `get_admin_dashboard()` | invoker functions | Live portal aggregates, no mock rows |
+| `get_lab_reviews(uuid, integer)` | invoker function | Public visible-review feed |
+| `submit_review()` / `moderate_review()` | definer RPCs | Completed-booking gate and AAL2 moderation |
+| `submit_complaint()` / `assign_complaint()` / `set_complaint_status()` | definer RPCs | Patient submission and AAL2 triage |
+| `invite_lab_member()` / `set_lab_member_role()` / `set_lab_member_active()` | definer RPCs | Owner-only staff management |
 | `enqueue_booking_notification()` | trigger on `booking_status_history` | Insert in-app + outbox rows |
 | `expire_stale_bookings()` | `pg_cron` every 15 min | `pending` older than SLA → `expired` |
 | `purge_expired_outbox()` | `pg_cron` daily | Retention on sent/failed rows |
@@ -961,7 +988,7 @@ Files follow the Supabase CLI convention `<UTC timestamp>_<name>.sql`; the times
 | `20261118090600_catalog` | Categories, tests, lab tests, packages, package tests, audit triggers, price-book/package/merge RPCs, canonical search, public views, RLS |
 | `20261118090650_search` | M5: test summary view, replacement lab card view, three public search RPCs, grants |
 | `20261118090700_bookings` | M6: `app_settings`, notifications + outbox, bookings/items/history, state machine, `create_booking`, `transition_booking`, outbox claim/mark RPCs, RLS, optional `pg_cron` sweep |
-| `20261118090800_engagement` | M7: reviews, complaints, notification centre and remaining jobs |
+| `20261118090800_engagement` | M7: AAL2 admin gate, reviews + rating trigger, complaints, staff RPCs, notification centre, Realtime publication, dashboard aggregates, RLS/grants/audit |
 | `20261118091000_hardening` | Rate-limit table/function, remaining indexes, grants/revokes |
 
 Every migration is forward-only and paired with a pgTAP test file. `supabase db diff` is used to *check* drift, never to author migrations.
@@ -976,4 +1003,5 @@ Every migration is forward-only and paired with a pgTAP test file. `supabase db 
 | `laboratory_documents` | Until verification + 1 year after lab closure | Storage object removed via Edge Function, row retained as tombstone |
 | `notifications` | 12 months | Purged by cron |
 | `notification_outbox` | 30 days after sent | Purged by cron |
-| `reviews` | Life of lab | Hidden, not deleted, on moderation |
+| `reviews` | Life of lab | Hidden, not deleted, on moderation; author remains an anonymised profile |
+| `complaints` | 3 years after closure | Never hard-deleted while linked to a booking; resolution text stays with the case |

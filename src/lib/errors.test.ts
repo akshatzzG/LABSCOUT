@@ -26,6 +26,12 @@ describe('toAppError', () => {
     expect(toAppError({ message: 'RATE_LIMITED: too many bookings' }).code).toBe('RATE_LIMITED');
     expect(toAppError({ message: 'EMAIL_UNVERIFIED' }).code).toBe('EMAIL_UNVERIFIED');
     expect(toAppError({ message: 'CONFLICT: already confirmed' }).code).toBe('CONFLICT');
+    expect(
+      toAppError({ message: 'MFA_REQUIRED: admin actions require a verified second factor' }),
+    ).toMatchObject({
+      code: 'MFA_REQUIRED',
+      message: 'Admin actions require a verified second factor.',
+    });
   });
 
   it('keeps the actionable detail of our own validation and conflict messages', () => {

@@ -17,7 +17,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 | M4 | Catalog, pricing, packages | M3 | 4–5 | Owner updates 50 prices atomically |
 | M5 | Public discovery & comparison | M4 | 5–6 | Compare same test across 3 labs with filters |
 | M6 | Booking engine | M5 | 6–8 | Full lifecycle + concurrency + idempotency tests |
-| M7 | Dashboards, notifications, reviews, complaints | M6 | 5–6 | All three portals operational |
+| M7 | Dashboards, notifications, reviews, complaints, admin MFA | M6 | 5–6 | Live aggregates, review gate, cross-lab denial and AAL2 enforced |
 | M8 | Hardening & QA | M7 | 5–7 | A11y audit, perf budget, security suite green |
 | M9 | Production launch | M8 | 3–4 | Staging→prod migration, smoke tests, runbooks |
 
@@ -71,7 +71,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 - Private `avatars` bucket with per-user folder policies.
 
 **Deferred**
-- `RequireMfa` and TOTP enrolment move to M7: a guard without an enrolment flow is a dead end, and admin routes do not exist yet. Admin RPCs will assert `aal2` in Postgres when they land.
+- No route-level `RequireMfa` guard: navigation is only a hint. M7 added TOTP enrolment at `/admin/security` and moved the real `aal2` assertion into `private.require_admin()` in Postgres, where every admin write goes through it.
 - DB-level rate limiting (M8); the provider's own limits apply for now.
 
 **Gate:** Playwright: register → verify (via local mailbox) → login → update profile → delete account. pgTAP: unverified user cannot create a booking (forward-looking test). No auth token in any log.
@@ -96,9 +96,9 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **Deferred**
 - PostGIS geography column and distance sort: M5, with the discovery queries that need them.
-- Member invitations and staff management: M7. `laboratory_members` already models roles so the RPC can land later.
-- Admin `aal2` assertion: M7, alongside TOTP enrolment (same reason as M2).
-- Lab logo upload to the `avatars` pattern: M7; the profile accepts the field but no UI ships.
+- Member invitations and staff management shipped in M7 through owner-only definer RPCs; the M3 last-owner trigger still protects the ownership invariant.
+- Admin `aal2` assertion shipped in M7: all privileged RPCs and direct admin write policies now use `private.has_admin_mfa()`.
+- Lab logo upload to the `avatars` pattern: still deferred; the profile accepts the field but no UI ships.
 
 **Gate:** Lab submits with a missing document → blocked with per-document errors. Admin rejects → owner sees reason and can resubmit as v2. Verified lab appears in public directory; suspended lab disappears and cannot receive bookings. All decisions appear in `audit_logs`.
 
@@ -124,8 +124,8 @@ Effort figures are indicative engineer-days for a single experienced developer a
 **Deferred**
 - Patient-facing test detail and comparison pages: M5, where search and discovery live. The RPC and read model they will use are already in place.
 - Distance sort and PostGIS geography: M5.
-- Category icons and laboratory logo upload: M7, with the storage and image work.
-- Telling patients that a price changed on a saved offer: M7, when the notification centre ships. Booking-status notifications ship in M6, and bookings snapshot their own price, so existing bookings are unaffected.
+- Category icons and laboratory logo upload: still deferred; M7 shipped no storage or image work for them.
+- Telling patients that a price changed on a saved offer: still deferred. M7 shipped the notification centre and in-app review/complaint updates, but no price-change event is queued yet. Booking-status notifications shipped in M6, and bookings snapshot their own price, so existing bookings are unaffected.
 
 **Gate:** 50-row bulk update succeeds atomically; one invalid row rolls back everything. A package containing a non-offered test is rejected by the database. A price change is audited with old→new.
 
@@ -147,7 +147,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **Deferred**
 - Booking CTA and any checkout: M6. M5 states plainly that booking is not open and links to each laboratory's contact details.
-- Patient reviews: M7. The `reviews` table does not exist yet, so the profile says reviews are not collected instead of showing an empty rating widget.
+- Patient reviews shipped in M7. The profile now reads published reviews from `get_lab_reviews()` and shows an honest empty state when none exist.
 - PostGIS geography column and index-backed distance: later milestone; haversine is sufficient for a single city (ADR-017).
 - Lighthouse measurement: requires a running app and browser, unavailable on this machine.
 
@@ -162,7 +162,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 ## M6 — Booking engine
 
 **Built**
-- `20261118090700_bookings`: `app_settings.booking` (`sla_hours=24`, `cutoff_hours=4`), `notifications`, `notification_outbox`, bookings/items/status history, guarded state transitions, service-role outbox RPCs, RLS and an optional `pg_cron` sweep. Reviews and complaints stay in M7 because their tables do not exist yet.
+- `20261118090700_bookings`: `app_settings.booking` (`sla_hours=24`, `cutoff_hours=4`), `notifications`, `notification_outbox`, bookings/items/status history, guarded state transitions, service-role outbox RPCs, RLS and an optional `pg_cron` sweep. Reviews and complaints shipped in M7 once their tables existed.
 - `create_booking(payload jsonb)`: verified email + lab, `(patient_id, client_request_id)` idempotency, prices recomputed from the database (client amounts ignored), hourly slots inside lab-defined operating windows, home-collection radius and daily capacity checks, immutable item snapshots, and an atomic notification/outbox enqueue.
 - `transition_booking(uuid, status, reason)` with `SELECT … FOR UPDATE`, a static transition matrix, authorization from lab membership or patient ownership, and append-only history. Direct `UPDATE bookings SET status` is rejected by a trigger.
 - Patient UI: `/book/:labId` three-step wizard (items → details → review), `/bookings`, and `/bookings/:bookingId` with localised status history and cutoff-gated cancellation.
@@ -175,7 +175,7 @@ Effort figures are indicative engineer-days for a single experienced developer a
 - Payment collection and monetisation (open decisions D1/D2). The UI says plainly that LabScout does not collect payment; `payment_mode` is `pay_at_lab`.
 - The exact cancellation window wording (open decision D3) and catalogue ownership (D6). The configured 4-hour cutoff is enforced by the RPC.
 - `expire_stale_bookings()` is scheduled by `pg_cron` where the extension is available; otherwise an external scheduler must call the same service-role RPC every 15 minutes.
-- Reviews, complaints and the Realtime notification centre: M7. Lighthouse measurement still needs a running app and browser.
+- Reviews, complaints and the Realtime notification centre shipped in M7. Lighthouse measurement still needs a running app and browser.
 
 **Gate:** pgTAP + Playwright: full happy path; illegal transition rejected; two concurrent confirms → one succeeds; duplicate submit → one booking; manipulated price ignored; home collection outside radius rejected; pending booking expires; cancel after cutoff blocked.
 
@@ -185,19 +185,24 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 ---
 
-## M7 — Dashboards, notifications, reviews, complaints
+## M7 — Dashboards, notifications, reviews, complaints, admin MFA
 
-**Build**
-- Patient dashboard: upcoming/past bookings, quick rebook, notification centre (Realtime).
-- Lab dashboard: today's bookings, pending queue, response-time metric, 30-day volume/revenue-estimate charts (from snapshots), price-staleness warning.
-- Admin dashboard: labs by status, booking funnel, complaints SLA, verification queue depth.
-- Reviews: post-completion prompt, one per booking, aggregate recomputation, moderation toggle.
-- Complaints: patient submit, admin triage/assign/resolve, lab visibility of complaints about them.
-- Staff management: invite existing user, role change, deactivate (last-owner protected).
+**Built**
+- `20261118090800_engagement`: `reviews`, `complaints`, notification-centre support, Realtime publication, owner-only staff RPCs, admin MFA gate and invoker-rights dashboard aggregates. No materialised or mock metric rows.
+- Admin MFA: TOTP enrolment/challenge page at `/admin/security`; `private.require_admin()` raises `MFA_REQUIRED` unless the JWT carries `aal2`. The same helper gates every admin write RPC and the direct catalogue/app-settings write policies; read-only admin policies still use `is_admin()`.
+- Patient dashboard (`/dashboard`) shows live booking counts, reviewable count, unread notifications, open complaints and the next appointment. `/notifications` adds Realtime invalidation with an RLS-scoped `user_id` filter and an ordinary query cache fallback.
+- Lab dashboard (`/lab/:labId/analytics`) computes today's bookings, pending queue, average confirmation time, stale prices, open complaints, recent reviews and a 30-day volume/revenue estimate from booking snapshots. The chart is a hand-rolled SVG component, with no chart library.
+- Admin dashboard (`/admin`) reports labs by status, booking funnel, verification queue, complaints SLA and hidden reviews; admin review moderation and complaint triage pages sit beside the existing verification/catalogue console.
+- Reviews: `submit_review()` requires a verified email, ownership of the booking and `status = 'completed'`; one row per booking. A trigger recomputes `laboratories.rating_avg/rating_count` from source. `moderate_review()` requires an AAL2 admin and a ≥10-character reason to hide a review. Public profiles read `get_lab_reviews()` and show no patient PII.
+- Complaints: `submit_complaint()` validates subject/description and any named lab or booking; `assign_complaint()` and `set_complaint_status()` are AAL2 admin RPCs with audit and patient notifications. Patients see their own complaints, lab members see complaints about their lab, admins see all.
+- Staff management: invite an existing verified user, change role and deactivate through owner-only RPCs. The M3 trigger prevents removing the last active owner.
+- All three portals implement loading skeletons, explicit error states and honest empty states. Cache invalidation covers engagement keys plus public/console lab rows after reviews change a rating.
 
 **Gate:** Each dashboard renders real aggregates (no mock data) and has empty/loading/error states. Review cannot be submitted before `completed`. Staff member of Lab A cannot open Lab B's console (E2E + RLS test).
 
-**Risks:** Aggregate query cost (materialise if p95 > 400ms), chart library bloat (use a light solution or hand-rolled SVG).
+**Status:** migration, `supabase/tests/engagement.test.sql` (53 assertions), `e2e/engagement.spec.ts`, UI, schemas/hooks and updated admin E2E flows are written. AAL2 fixtures were added to the older pgTAP suites, and isolated seeded admin accounts let parallel E2E tests enrol separate TOTP factors. `npm run verify` is green and the initial JS stays under the 250 KB gzip budget. **The pgTAP suite and E2E flows have not been executed** (no Docker, no Playwright browsers); the SQL was checked structurally with a static block-balance pass only.
+
+**Risks:** Aggregate query cost (materialise only if p95 > 400 ms on real data); TOTP secrets cannot be re-displayed after enrolment, so E2E requires `db:reset`; Realtime is an optimisation and must never be the only path to notification data.
 
 ---
 

@@ -124,7 +124,7 @@ select ok(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.create_laboratory('{"name":"Ghost Lab","phone":"9876500000","email":"ghost@example.com"}'::jsonb) $$,
@@ -136,7 +136,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated","aal":"aal1"}';
+  '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.create_laboratory('{"name":"Unconfirmed Lab","phone":"9876500000","email":"unconfirmed@example.com"}'::jsonb) $$,
@@ -151,7 +151,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$
@@ -185,7 +185,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select is(
   (select count(*)::int from public.laboratories where id = (select id from ctx where key = 'lab')),
@@ -199,7 +199,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.submit_laboratory_for_verification((select id from ctx where key = 'lab')) $$,
@@ -217,7 +217,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.save_laboratory_address(
@@ -232,7 +232,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.save_laboratory_address(
@@ -279,7 +279,7 @@ values
 
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.submit_laboratory_for_verification(
@@ -299,7 +299,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.submit_laboratory_for_verification(
@@ -314,7 +314,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.submit_laboratory_for_verification(
@@ -375,7 +375,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.review_laboratory_verification(
@@ -392,7 +392,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.review_laboratory_verification(
@@ -443,7 +443,7 @@ values
 
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.submit_laboratory_for_verification(
@@ -475,7 +475,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.review_laboratory_verification(
@@ -563,7 +563,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select is(
   (select count(*)::int
@@ -587,7 +587,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.admin_set_laboratory_status(

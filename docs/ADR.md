@@ -301,3 +301,41 @@ The obvious implementation is an Edge Function holding the service-role key and 
 
 ---
 
+## ADR-019 — Admin MFA is enforced in Postgres, not by a route guard
+
+**Status:** Accepted
+
+**Context.** Admin routes existed before M7, but `private.require_admin()` only checked the global `admin` role. A stolen password would therefore be enough to approve a laboratory, change the canonical catalogue or triage a complaint. A React route guard would be cosmetic: a caller can invoke a PostgREST RPC directly. Delaying the assertion until an enrolment UI existed would have left admin writes permanently unprotected.
+
+**Decision.**
+- `private.has_admin_mfa()` requires `private.is_admin()` **and** the JWT claim `aal = 'aal2'`. `private.require_admin()` raises `AUTH_REQUIRED`, `FORBIDDEN` or `MFA_REQUIRED` before any privileged write and is reused by every admin RPC, including the older verification/suspension/merge paths.
+- Direct admin writes that do not go through RPCs — canonical categories, canonical tests and `app_settings` — use `has_admin_mfa()` in their RLS write policies. Read-only admin policies continue to use `is_admin()`, so an `aal1` admin can inspect the console and upgrade their session deliberately.
+- TOTP enrolment and challenge live at `/admin/security` through GoTrue. Verification explicitly refreshes the session so the next RPC carries `aal2`; the UI never decides that a caller is trusted.
+- `MFA_REQUIRED` is a typed client error with safe copy. Logging in as an admin without a verified second factor produces a recoverable message, not a generic internal failure.
+
+**Consequences.**
+- One database helper protects both old and new privileged writes; adding an admin RPC means calling `require_admin()`, not remembering a route guard.
+- A freshly seeded admin cannot write until a factor is verified. E2E uses isolated seeded admins and computes TOTP from the displayed secret; tests must start from `db:reset` because a verified factor's secret cannot be shown again.
+- Read policies deliberately remain available at `aal1`; enforcing MFA on reads would break the enrolment page itself.
+- Postgres trusts the provider-issued `aal` claim. That is acceptable because only GoTrue signs session JWTs; a future custom auth layer would need a different proof.
+
+---
+
+## ADR-020 — Engagement dashboards use live invoker aggregates; Realtime is an optimisation
+
+**Status:** Accepted
+
+**Context.** M7 needed three portals to show operational truth without inventing metric rows or fetching whole tables into the browser. The existing schema already had RLS and per-lab membership helpers; duplicating those rules in client code or in `SECURITY DEFINER` functions would create a second, weaker authority. A chart library would also threaten the 250 KB gzip initial-JS budget (ADR-013).
+
+**Decision.**
+- `get_patient_dashboard()`, `get_lab_dashboard(uuid)` and `get_admin_dashboard()` are `security invoker` functions. They check `auth.uid()`, lab membership or admin role explicitly, then aggregate the real booking/review/complaint/notification tables. Empty results return zeroes and an empty series, never fixtures.
+- `get_lab_reviews(uuid, integer)` is invoker-rights, returns only visible reviews for a verified lab, and exposes no patient identifier. `submit_review`, `moderate_review`, complaint triage and staff changes remain definer RPCs with audit rows and notifications.
+- Notification Realtime adds `public.notifications` to `supabase_realtime` and filters on `user_id=eq.{uid}`. RLS still applies. A channel callback only invalidates TanStack Query keys; the cached query is the source of truth and keeps working without a socket.
+- The 30-day volume/revenue chart is a small hand-rolled SVG component driven by the RPC's daily series. No chart dependency is added. Review/complaint/staff mutations invalidate engagement keys plus public/console lab rows, because reviews change denormalised ratings.
+
+**Consequences.**
+- The M7 gate is testable in SQL: pgTAP asserts real aggregates, the `completed` review gate, hidden-review visibility, complaint ownership and a Lab B member being denied Lab A's dashboard.
+- Aggregate cost grows with data volume. Materialise only if p95 exceeds 400 ms on a real price book; do not pre-optimise with stale tables.
+- Realtime can be unavailable without hiding data; updates may arrive on the next query refetch instead.
+- Adding a metric means changing the SQL function, its TypeScript return type and the page's loading/empty/error states together. The SVG chart must stay accessible (labelled bars/table alternative) as it grows.
+

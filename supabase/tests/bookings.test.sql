@@ -71,7 +71,7 @@ begin
     jsonb_build_object(
       'sub', p_id::text,
       'role', 'authenticated',
-      'aal', 'aal1'
+      'aal', 'aal2'
     )::text,
     true
   );
@@ -87,7 +87,7 @@ begin
   execute format('set local role %I', 'authenticated');
   perform set_config(
     'request.jwt.claims',
-    '{"role":"authenticated","aal":"aal1"}'::text,
+    '{"role":"authenticated","aal":"aal2"}'::text,
     true
   );
 end;

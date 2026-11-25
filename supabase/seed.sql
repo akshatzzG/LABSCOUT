@@ -114,6 +114,42 @@ begin
         'consent_version', '2026-01'
       ),
       now(), now()
+    ),
+    (
+      'bbbbbbbb-0000-4000-8000-000000000002',
+      '00000000-0000-0000-0000-000000000000',
+      'authenticated',
+      'authenticated',
+      'admin-labs@labscout.test',
+      extensions.crypt('labscout-admin-2026', extensions.gen_salt('bf')),
+      now(), '', '', '', '',
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      jsonb_build_object('full_name', 'E2E Labs Admin', 'consent_version', '2026-01'),
+      now(), now()
+    ),
+    (
+      'bbbbbbbb-0000-4000-8000-000000000003',
+      '00000000-0000-0000-0000-000000000000',
+      'authenticated',
+      'authenticated',
+      'admin-catalog@labscout.test',
+      extensions.crypt('labscout-admin-2026', extensions.gen_salt('bf')),
+      now(), '', '', '', '',
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      jsonb_build_object('full_name', 'E2E Catalog Admin', 'consent_version', '2026-01'),
+      now(), now()
+    ),
+    (
+      'bbbbbbbb-0000-4000-8000-000000000004',
+      '00000000-0000-0000-0000-000000000000',
+      'authenticated',
+      'authenticated',
+      'admin-engagement@labscout.test',
+      extensions.crypt('labscout-admin-2026', extensions.gen_salt('bf')),
+      now(), '', '', '', '',
+      '{"provider":"email","providers":["email"]}'::jsonb,
+      jsonb_build_object('full_name', 'E2E Engagement Admin', 'consent_version', '2026-01'),
+      now(), now()
     )
   on conflict (id) do nothing;
 
@@ -144,13 +180,40 @@ begin
       jsonb_build_object('sub', v_patient::text, 'email', v_patient_email),
       'email',
       now(), now(), now()
+    ),
+    (
+      gen_random_uuid(),
+      'bbbbbbbb-0000-4000-8000-000000000002',
+      'bbbbbbbb-0000-4000-8000-000000000002',
+      jsonb_build_object('sub', 'bbbbbbbb-0000-4000-8000-000000000002', 'email', 'admin-labs@labscout.test'),
+      'email',
+      now(), now(), now()
+    ),
+    (
+      gen_random_uuid(),
+      'bbbbbbbb-0000-4000-8000-000000000003',
+      'bbbbbbbb-0000-4000-8000-000000000003',
+      jsonb_build_object('sub', 'bbbbbbbb-0000-4000-8000-000000000003', 'email', 'admin-catalog@labscout.test'),
+      'email',
+      now(), now(), now()
+    ),
+    (
+      gen_random_uuid(),
+      'bbbbbbbb-0000-4000-8000-000000000004',
+      'bbbbbbbb-0000-4000-8000-000000000004',
+      jsonb_build_object('sub', 'bbbbbbbb-0000-4000-8000-000000000004', 'email', 'admin-engagement@labscout.test'),
+      'email',
+      now(), now(), now()
     )
   on conflict (provider_id, provider) do nothing;
 
   insert into public.user_roles (user_id, role)
   values
     (v_owner, 'lab_owner'),
-    (v_admin, 'admin')
+    (v_admin, 'admin'),
+    ('bbbbbbbb-0000-4000-8000-000000000002', 'admin'),
+    ('bbbbbbbb-0000-4000-8000-000000000003', 'admin'),
+    ('bbbbbbbb-0000-4000-8000-000000000004', 'admin')
   on conflict (user_id, role) do nothing;
 end;
 $$;

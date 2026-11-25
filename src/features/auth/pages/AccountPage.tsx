@@ -154,10 +154,17 @@ export function AccountPage() {
                 )}
               </div>
 
-              {roles.includes('lab_owner') ? (
+              {roles.includes('admin') ? (
                 <p className="mt-3 text-sm leading-relaxed text-ink-600">
-                  Laboratory onboarding is not open yet. We will email owners when it launches;
-                  nothing else is required from you today.
+                  <Link
+                    to="/admin/security"
+                    className="font-medium text-brand-700 underline-offset-4 hover:underline"
+                  >
+                    Manage admin two-factor authentication
+                  </Link>
+                  <span className="block text-xs text-ink-500">
+                    Admin write actions require a verified second factor.
+                  </span>
                 </p>
               ) : null}
             </Section>

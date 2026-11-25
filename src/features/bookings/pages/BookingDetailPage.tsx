@@ -7,6 +7,8 @@ import { toAppError } from '@/lib/errors';
 import { formatDateIST, formatDateTimeIST, formatPaise, formatSlot } from '@/lib/format';
 import { usePageMeta } from '@/lib/seo';
 
+import { ReviewForm } from '@/features/engagement/components/ReviewForm';
+
 import { BookingStatusBadge } from '../components/BookingStatusBadge';
 import { canPatientCancel } from '../api/bookings';
 import { useBookingDetail, useBookingSettings, useTransitionBooking } from '../hooks';
@@ -207,6 +209,19 @@ export function BookingDetailPage() {
           not collect payment in this release.
         </p>
       </section>
+
+      {booking.status === 'completed' ? (
+        <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
+          <h2 className="text-base font-semibold text-ink-900">Review this visit</h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-600">
+            Reviews are only available after a booking is completed, and each booking can be
+            reviewed once.
+          </p>
+          <div className="mt-4">
+            <ReviewForm bookingId={booking.id} />
+          </div>
+        </section>
+      ) : null}
 
       {canCancel ? (
         <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">

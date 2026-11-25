@@ -145,7 +145,7 @@ select is(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select is(
   (select count(*)::int from public.profiles),
@@ -230,7 +230,7 @@ select ok(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select is(
   (select count(*)::int from public.profiles),

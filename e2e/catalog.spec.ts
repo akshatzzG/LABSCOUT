@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { enableAdminMfa } from './helpers/mfa';
+
 /**
  * M4 gate: a manager publishes a price book, a multi-row save is one atomic
  * call, a package is built from offered tests, and an admin curates the
@@ -13,7 +15,8 @@ import type { Page } from '@playwright/test';
  *   E2E_SUPABASE=1 npm run e2e
  *
  * The seed catalogue contains Thyroid Profile, Complete Blood Count (CBC) and
- * Lipid Profile, so the spec does not depend on a second test run.
+ * Lipid Profile, so the spec does not depend on a second test run. Admin writes
+ * require AAL2, so `npm run db:reset` must precede the E2E suite.
  */
 const OWNER = {
   email: process.env.E2E_OWNER_EMAIL ?? 'owner@labscout.test',
@@ -21,7 +24,7 @@ const OWNER = {
 };
 
 const ADMIN = {
-  email: process.env.E2E_ADMIN_EMAIL ?? 'admin@labscout.test',
+  email: process.env.E2E_ADMIN_EMAIL ?? 'admin-catalog@labscout.test',
   password: process.env.E2E_ADMIN_PASSWORD ?? 'labscout-admin-2026',
 };
 
@@ -85,8 +88,10 @@ test.describe('catalog, prices and packages', () => {
     await expect(page.getByRole('heading', { name: 'Basic Panel' })).toBeVisible();
 
     // --- Admin canonical catalogue ----------------------------------------
+    // Admin writes require AAL2; the seeded account enrols through the UI.
     await signOut(page);
     await signIn(page, ADMIN);
+    await enableAdminMfa(page);
 
     await page.goto('/admin/catalog');
     await page.getByRole('button', { name: 'New test' }).click();

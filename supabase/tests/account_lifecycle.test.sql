@@ -130,7 +130,7 @@ select ok(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","role":"authenticated","aal":"aal1"}';
+  '{"sub":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select private.require_verified_email() $$,
@@ -142,7 +142,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal1"}';
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select private.require_verified_email() $$,
@@ -230,7 +230,7 @@ select is(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal1"}';
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.delete_my_account() $$,

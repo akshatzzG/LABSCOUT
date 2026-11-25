@@ -19,6 +19,7 @@ export type AppErrorCode =
   | 'VALIDATION_FAILED'
   | 'CONFLICT'
   | 'RATE_LIMITED'
+  | 'MFA_REQUIRED'
   | 'INTERNAL';
 
 const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
@@ -32,6 +33,7 @@ const DEFAULT_MESSAGES: Record<AppErrorCode, string> = {
   VALIDATION_FAILED: 'Some required information is missing. Check the highlighted items.',
   CONFLICT: 'That action conflicts with the current state. Refresh and try again.',
   RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
+  MFA_REQUIRED: 'Admin actions require a verified second factor.',
   INTERNAL: 'Something went wrong on our side. Please try again.',
 };
 

@@ -167,7 +167,7 @@ IDs are stable and must be referenced by tests and PR descriptions.
 | FR-A2 | Admin suspends a lab | New bookings blocked; existing confirmed bookings remain actionable |
 | FR-A3 | Admin views audit log for any entity | Filter by actor, action, entity, date |
 | FR-A4 | Admin resolves complaints with resolution note | Complainant notified |
-| FR-A5 | Admin accounts require MFA | Enforced at login, not just UI |
+| FR-A5 | Admin accounts require MFA | TOTP enrolment/challenge at `/admin/security`; every admin write requires `aal2` in Postgres, not just in the UI |
 
 ## 7. Non-functional requirements
 

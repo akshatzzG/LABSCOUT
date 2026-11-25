@@ -70,6 +70,12 @@ export function PublicLayout() {
 
             {status === 'authenticated' ? (
               <nav aria-label="Account" className="flex items-center gap-1">
+                <Link to="/dashboard" className={NAV_LINK}>
+                  Dashboard
+                </Link>
+                <Link to="/notifications" className={NAV_LINK}>
+                  Notifications
+                </Link>
                 <Link to="/account" className={NAV_LINK}>
                   Account
                 </Link>
@@ -158,7 +164,7 @@ export function PublicLayout() {
 
           <p className="text-xs leading-relaxed text-ink-500 sm:col-span-2">
             LabScout is an intermediary. We do not perform tests, interpret reports, or provide
-            medical advice. Booking requests are not open yet.
+            medical advice. Payment is collected by the laboratory.
           </p>
         </div>
       </footer>

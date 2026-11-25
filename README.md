@@ -6,7 +6,7 @@ LabScout is an **intermediary**: patients discover laboratories, compare standar
 
 ## Status
 
-Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)**, **M4 (catalog, pricing & packages)**, **M5 (public discovery & price comparison)** and **M6 (booking engine)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
+Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2 (authentication & identity)**, **M3 (laboratory onboarding & verification)**, **M4 (catalog, pricing & packages)**, **M5 (public discovery & price comparison)**, **M6 (booking engine)** and **M7 (dashboards, notifications, reviews, complaints, staff management and admin MFA)** are implemented. The database migrations, pgTAP suites and full-stack Playwright flows are written but have **not been executed** on the current development machine because Docker and Playwright browsers are not installed — see [Verification status](#verification-status).
 
 | Area | State |
 |---|---|
@@ -18,7 +18,7 @@ Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2
 | Catalog, per-lab price book, packages, admin catalog | Implemented — UI and unit tests pass; **pgTAP and E2E unexecuted** |
 | Public discovery: unified search, test directory, price comparison, lab profiles, SEO | Implemented — real data only; **pgTAP, E2E and Lighthouse unexecuted** |
 | Booking engine, status history, transactional notification outbox | Implemented — **pgTAP and E2E unexecuted**; payment collection is out of scope |
-| Dashboards, notification centre, reviews, complaints, staff management | Not started — milestone M7 |
+| Patient/lab/admin dashboards with live aggregates, notification centre, reviews, complaints, staff management, admin MFA | Implemented — **pgTAP and E2E unexecuted**; no mock dashboard data |
 | Payments, reports, multi-city | Out of MVP scope |
 
 ## Documentation
@@ -63,7 +63,7 @@ Database (requires Docker to be running):
 ```bash
 npm run db:start                    # boots Postgres, Auth, PostgREST, Studio, Storage
 npm run db:reset                    # applies every migration in supabase/migrations
-npm run db:test                     # pgTAP: identity, lifecycle, labs, catalog, storage, search, bookings
+npm run db:test                     # pgTAP: identity, lifecycle, labs, catalog, storage, search, bookings, engagement
 npm run db:types                    # regenerate src/shared/types/database.ts
 ```
 
@@ -78,7 +78,7 @@ Local URLs:
 
 `.env.local` ships with the well-known Supabase CLI demo anon key so the app boots before the stack is started. That key is **public** and only works against a local stack.
 
-The seed creates three throwaway local accounts: `owner@labscout.test` / `labscout-owner-2026`, `admin@labscout.test` / `labscout-admin-2026`, and `patient@labscout.test` / `labscout-patient-2026`. The draft laboratory's ₹100 CBC offer is deliberately present in the seed and must never appear in public search, prices, packages or bookings.
+The seed creates throwaway local accounts: `owner@labscout.test` / `labscout-owner-2026`, `patient@labscout.test` / `labscout-patient-2026`, and four admins sharing `labscout-admin-2026`: `admin@labscout.test` (MFA gate), `admin-labs@labscout.test`, `admin-catalog@labscout.test` and `admin-engagement@labscout.test`. The isolated admin accounts let parallel Playwright tests enrol separate TOTP factors. Run `npm run db:reset` before the E2E suite because an enrolled factor's secret cannot be displayed again. The draft laboratory's ₹100 CBC offer is deliberately present in the seed and must never appear in public search, prices, packages or bookings.
 
 ## Quality gates
 
@@ -86,12 +86,12 @@ The seed creates three throwaway local accounts: `owner@labscout.test` / `labsco
 npm run format:check     # Prettier
 npm run lint             # ESLint, zero warnings tolerated
 npm run typecheck        # app + node/config projects
-npm run test             # Vitest (177 tests)
+npm run test             # Vitest
 npm run build            # typecheck + production bundle
 npm run verify           # lint + test + build
 npm run sitemap:generate # add active test and verified lab URLs (anon key only)
 npm run e2e              # Playwright (requires `npx playwright install chromium`)
-E2E_SUPABASE=1 npm run e2e   # adds auth + catalog + discovery + booking flows; needs `npm run db:start`
+E2E_SUPABASE=1 npm run e2e   # adds auth, catalog, discovery, booking and engagement flows; needs a reset local stack
 ```
 
 CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
@@ -103,14 +103,14 @@ CI runs the same gates plus a Supabase job that starts the stack and runs `supab
 | Prettier | Pass on tracked source/config files (unrelated untracked workspace files are excluded) |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
-| Vitest | 177/177 passing across 24 files |
-| Production build | Pass — 225.6 KB gzip initial JS (react 100.7, supabase 59.2, data 35.2, app 30.4; CSS 10.3), under the 250 KB budget; M3–M6 routes are lazy chunks |
+| Vitest | 181/181 passing across 25 files |
+| Production build | Pass — 229.4 KB gzip initial JS (react 100.7, supabase 59.2, data 35.6, app 33.9; CSS 10.4), under the 250 KB budget; M3–M7 routes are lazy chunks |
 | Vite dev pipeline (HTML, Tailwind tokens, module transforms) | Verified over HTTP |
 | Playwright E2E | **Not run** — browsers not installed on this machine |
 | pgTAP / RLS suite | **Not run** — Docker not installed |
 | Lighthouse (M5 gate: ≥90 perf/a11y on search and profiles, mobile) | **Not run** — needs a running app and browser |
 
-The outstanding checks are blocked by local tooling, not by known defects. Run them before M7:
+The outstanding checks are blocked by local tooling, not by known defects. Run them before M8 / launch:
 
 ```bash
 npx playwright install chromium && npm run e2e
@@ -124,15 +124,15 @@ E2E_SUPABASE=1 npm run e2e
 ```
 src/
   app/          router, providers, guards, layouts, error boundaries
-  features/     auth, labs, catalog, discovery, bookings, home, legal, design-system (dev-only)
+  features/     auth, labs, catalog, discovery, bookings, engagement, home, legal, design-system (dev-only)
   components/ui design system primitives
   lib/          supabase client, env validation, errors, formatting, money, SEO, query client
   shared/       database types (hand-written until `db:types` can run), constants, schemas
 supabase/
   migrations/   forward-only SQL migrations
   functions/    service-role Edge Functions (notification-outbox-drain)
-  tests/        pgTAP suites
-e2e/            Playwright specs
+  tests/        pgTAP suites (including engagement.test.sql)
+e2e/            Playwright specs and helpers (TOTP enrolment for admin flows)
 docs/           architecture and product documentation
 ```
 
@@ -155,6 +155,9 @@ docs/           architecture and product documentation
 - Price-book and canonical-catalogue changes are audited by triggers with old → new values, so a future write path cannot change a price silently.
 - Public price and directory read models are `security_invoker` views, so RLS remains the only filter. The three public search RPCs are invoker-rights too: a crafted payload cannot reach a draft or suspended laboratory's prices (ADR-017).
 - Role checks in the router are navigation affordances only — every read and write is authorised again in Postgres.
+- Admin writes require `aal2`: `private.require_admin()` gates every privileged RPC, and the remaining direct admin write policies on the canonical catalogue and `app_settings` use the same helper. Admin read policies stay `aal1`; the TOTP enrolment page is at `/admin/security`.
+- Reviews require a verified email and the patient's own `completed` booking (checked inside `submit_review`, not just in the UI). Moderation, complaint triage and staff mutations are definer RPCs with audit rows; a lab member's dashboard RPC refuses another lab's id.
+- Public review feeds come from an invoker-rights `get_lab_reviews()` RPC with no PII. Notification Realtime uses a `user_id` filter and RLS; the ordinary TanStack Query cache remains authoritative if a channel drops.
 
 ## Contributing
 

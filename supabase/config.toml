@@ -31,6 +31,12 @@ api_url = "http://127.0.0.1"
 enabled = true
 file_size_limit = "5MiB"
 
+# Notification centre subscribes to authorised row changes. The migration adds
+# public.notifications to supabase_realtime; the client keeps an ordinary query
+# cache as the source of truth if a channel cannot connect.
+[realtime]
+enabled = true
+
 [auth]
 enabled = true
 site_url = "http://localhost:5173"

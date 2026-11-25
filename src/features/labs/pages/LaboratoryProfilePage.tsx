@@ -13,8 +13,10 @@ import {
 import { Link, useParams } from 'react-router';
 
 import { Badge, ButtonLink, ErrorState, Skeleton } from '@/components/ui';
-import { formatPaise, formatSlot } from '@/lib/format';
+import { formatDateIST, formatPaise, formatSlot } from '@/lib/format';
 import { usePageMeta } from '@/lib/seo';
+import { StarRating } from '@/features/engagement/components/StarRating';
+import { usePublicLabReviews } from '@/features/engagement/hooks';
 
 import { usePublicLabCatalogue, usePublicLabPackages } from '@/features/discovery/hooks';
 
@@ -30,6 +32,7 @@ export function LaboratoryProfilePage() {
   const lab = laboratory.data?.laboratory;
   const catalogue = usePublicLabCatalogue(lab?.id);
   const packages = usePublicLabPackages(lab?.id);
+  const reviews = usePublicLabReviews(lab?.id);
 
   const offers = catalogue.data ?? [];
   const catalogueById = new Map(offers.map((offer) => [offer.diagnostic_test_id, offer]));
@@ -408,10 +411,28 @@ export function LaboratoryProfilePage() {
 
           <section className="rounded-card border border-ink-200 bg-surface p-5 shadow-card">
             <h2 className="text-base font-semibold text-ink-900">Patient reviews</h2>
-            <p className="mt-2 text-sm leading-relaxed text-ink-600">
-              Reviews are not collected yet. LabScout will publish ratings only after a verified
-              review flow exists, so this profile does not show patient comments.
+            <p className="mt-1 text-xs leading-relaxed text-ink-600">
+              Published after a booking is completed and moderated by LabScout. Rating:{' '}
+              <span className="font-medium">{lab?.rating_avg.toFixed(2) ?? '0.00'}</span> from{' '}
+              {lab?.rating_count ?? 0} review{(lab?.rating_count ?? 0) === 1 ? '' : 's'}.
             </p>
+            {(reviews.data ?? []).length === 0 ? (
+              <p className="mt-4 text-sm text-ink-500">No published reviews yet.</p>
+            ) : (
+              <ul className="mt-4 flex flex-col divide-y divide-ink-100">
+                {reviews.data?.map((review) => (
+                  <li key={review.id} className="py-3 first:pt-0">
+                    <StarRating value={review.rating} size="sm" />
+                    {review.comment ? (
+                      <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-ink-700">
+                        {review.comment}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-ink-500">{formatDateIST(review.created_at)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 

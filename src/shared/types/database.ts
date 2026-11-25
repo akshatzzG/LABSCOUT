@@ -5,7 +5,7 @@
  * stack is running. Do not hand-edit shape changes: edit the migration instead.
  *
  * Until Docker is available on the development machine, this file mirrors
- * migrations 0001–0005 exactly.
+ * migrations 0001–0007 exactly.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
@@ -756,6 +756,43 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      reviews: {
+        Row: {
+          id: string;
+          booking_id: string;
+          laboratory_id: string;
+          patient_id: string;
+          rating: number;
+          comment: string | null;
+          is_visible: boolean;
+          moderated_by: string | null;
+          moderated_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      complaints: {
+        Row: {
+          id: string;
+          complainant_id: string;
+          laboratory_id: string | null;
+          booking_id: string | null;
+          subject: string;
+          description: string;
+          status: Database['public']['Enums']['complaint_status'];
+          assigned_to: string | null;
+          resolution: string | null;
+          created_at: string;
+          updated_at: string;
+          resolved_at: string | null;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
     };
     Views: {
       v_public_lab_tests: {
@@ -1013,6 +1050,105 @@ export type Database = {
           actor_kind: string;
         };
       };
+      submit_review: {
+        Args: { p_booking_id: string; p_rating: number; p_comment?: string | null };
+        Returns: string;
+      };
+      moderate_review: {
+        Args: { p_review_id: string; p_visible: boolean; p_note?: string | null };
+        Returns: undefined;
+      };
+      submit_complaint: { Args: { p_payload: Json }; Returns: string };
+      assign_complaint: {
+        Args: { p_complaint_id: string; p_assignee: string };
+        Returns: undefined;
+      };
+      set_complaint_status: {
+        Args: {
+          p_complaint_id: string;
+          p_status: Database['public']['Enums']['complaint_status'];
+          p_resolution?: string | null;
+        };
+        Returns: undefined;
+      };
+      invite_lab_member: {
+        Args: {
+          p_lab: string;
+          p_email: string;
+          p_role: Database['public']['Enums']['lab_member_role'];
+        };
+        Returns: undefined;
+      };
+      set_lab_member_role: {
+        Args: {
+          p_lab: string;
+          p_user: string;
+          p_role: Database['public']['Enums']['lab_member_role'];
+        };
+        Returns: undefined;
+      };
+      set_lab_member_active: {
+        Args: { p_lab: string; p_user: string; p_active: boolean };
+        Returns: undefined;
+      };
+      mark_all_notifications_read: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      get_patient_dashboard: {
+        Args: Record<string, never>;
+        Returns: {
+          upcoming_count: number;
+          past_count: number;
+          reviewable_count: number;
+          unread_count: number;
+          open_complaints: number;
+          next_booking: {
+            id: string;
+            booking_number: string;
+            status: Database['public']['Enums']['booking_status'];
+            scheduled_date: string;
+            scheduled_slot: string;
+            laboratory_name: string;
+          } | null;
+        };
+      };
+      get_lab_dashboard: {
+        Args: { p_lab: string };
+        Returns: {
+          today_count: number;
+          pending_count: number;
+          avg_response_hours: number;
+          stale_price_count: number;
+          open_complaints: number;
+          unread_reviews: number;
+          volume_30d: Array<{
+            date: string;
+            bookings: number;
+            estimated_revenue_paise: number;
+          }>;
+        };
+      };
+      get_admin_dashboard: {
+        Args: Record<string, never>;
+        Returns: {
+          labs_by_status: Record<string, number>;
+          booking_funnel: Record<string, number>;
+          verification_queue: number;
+          open_complaints: number;
+          complaints_over_sla: number;
+          reviews_pending_moderation: number;
+        };
+      };
+      get_lab_reviews: {
+        Args: { p_lab: string; p_limit?: number };
+        Returns: Array<{
+          id: string;
+          rating: number;
+          comment: string | null;
+          created_at: string;
+        }>;
+      };
     };
     Enums: {
       app_role: 'patient' | 'lab_owner' | 'lab_staff' | 'admin';
@@ -1029,18 +1165,13 @@ export type Database = {
         | 'lab_license'
         | 'other';
       booking_status:
-        | 'pending'
-        | 'confirmed'
-        | 'completed'
-        | 'rejected'
-        | 'cancelled'
-        | 'no_show'
-        | 'expired';
+        'pending' | 'confirmed' | 'completed' | 'rejected' | 'cancelled' | 'no_show' | 'expired';
       collection_type: 'walk_in' | 'home_collection';
       payment_status: 'unpaid' | 'paid' | 'refunded' | 'waived';
       item_type: 'test' | 'package';
       notification_channel: 'in_app' | 'email';
       outbox_status: 'pending' | 'processing' | 'sent' | 'failed' | 'dead';
+      complaint_status: 'open' | 'under_review' | 'resolved' | 'dismissed';
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -1096,3 +1227,11 @@ export type ItemType = Database['public']['Enums']['item_type'];
 export type CreateBookingResult = Database['public']['Functions']['create_booking']['Returns'];
 export type TransitionBookingResult =
   Database['public']['Functions']['transition_booking']['Returns'];
+
+export type Review = Tables<'reviews'>;
+export type Complaint = Tables<'complaints'>;
+export type ComplaintStatus = Database['public']['Enums']['complaint_status'];
+export type PatientDashboard = Database['public']['Functions']['get_patient_dashboard']['Returns'];
+export type LabDashboard = Database['public']['Functions']['get_lab_dashboard']['Returns'];
+export type AdminDashboard = Database['public']['Functions']['get_admin_dashboard']['Returns'];
+export type LabReview = Database['public']['Functions']['get_lab_reviews']['Returns'][number];

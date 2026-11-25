@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { enableAdminMfa } from './helpers/mfa';
+
 /**
  * M3 gate: create → complete → submit → admin rejects → resubmit as v2 →
  * approve → publicly visible → suspended and hidden.
@@ -11,8 +13,11 @@ import type { Page } from '@playwright/test';
  *   E2E_SUPABASE=1 npm run e2e
  *
  * The seed accounts are local-only throwaways:
- *   owner@labscout.test / labscout-owner-2026
- *   admin@labscout.test / labscout-admin-2026
+ *   owner@labscout.test       / labscout-owner-2026
+ *   admin-labs@labscout.test  / labscout-admin-2026
+ *
+ * Admin writes need AAL2, so this spec enrols the seeded admin's TOTP factor.
+ * Run `npm run db:reset` before the E2E suite.
  */
 const OWNER = {
   email: process.env.E2E_OWNER_EMAIL ?? 'owner@labscout.test',
@@ -20,7 +25,7 @@ const OWNER = {
 };
 
 const ADMIN = {
-  email: process.env.E2E_ADMIN_EMAIL ?? 'admin@labscout.test',
+  email: process.env.E2E_ADMIN_EMAIL ?? 'admin-labs@labscout.test',
   password: process.env.E2E_ADMIN_PASSWORD ?? 'labscout-admin-2026',
 };
 
@@ -48,7 +53,6 @@ test.describe('laboratory onboarding and verification', () => {
     browser,
   }) => {
     const labName = `E2E Diagnostics ${Date.now()}`;
-
     await signIn(page, OWNER);
 
     // --- Draft -------------------------------------------------------------
@@ -90,6 +94,7 @@ test.describe('laboratory onboarding and verification', () => {
     // --- Rejection and resubmission ---------------------------------------
     await signOut(page);
     await signIn(page, ADMIN);
+    const adminMfaSecret = await enableAdminMfa(page);
 
     await page.goto('/admin/verifications');
     await page
@@ -124,6 +129,7 @@ test.describe('laboratory onboarding and verification', () => {
     // --- Approval ----------------------------------------------------------
     await signOut(page);
     await signIn(page, ADMIN);
+    await enableAdminMfa(page, adminMfaSecret);
 
     await page.goto('/admin/verifications');
     await page

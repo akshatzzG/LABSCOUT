@@ -123,6 +123,28 @@ Idempotency: `unique (patient_id, client_request_id)`. A retry returns the exist
 
 `transition_booking()` locks the booking row (`FOR UPDATE`), resolves the actor's relationship to the lab, checks a static transition matrix, writes `booking_status_history`, sets timestamps, enqueues notifications — one transaction. Direct `UPDATE bookings SET status` is **not granted** to `authenticated` (ADR-003).
 
+### 4.4 Engagement and dashboards
+
+```mermaid
+sequenceDiagram
+  participant U as Patient / lab member / admin
+  participant Q as TanStack Query
+  participant RPC as Postgres RPC
+  participant R as RLS + memberships
+  participant N as notifications
+
+  U->>Q: dashboard / review / complaint action
+  Q->>RPC: get_*_dashboard, submit_*, moderate_*, triage_*
+  RPC->>R: auth.uid(), lab membership or admin+aal2
+  R-->>RPC: allow / FORBIDDEN / MFA_REQUIRED
+  RPC->>RPC: atomic write + audit + notification enqueue
+  RPC-->>Q: live aggregates or id
+  N-->>Q: Realtime row change (optional)
+  Q->>Q: invalidate dashboard, reviews, complaints, labs
+```
+
+Reviews and complaints are written only by definer RPCs; direct tables are `SELECT`-only for client roles. Dashboard functions are `security invoker`, so tenancy is checked by RLS and an explicit membership/admin guard before any aggregate runs. Realtime is an optimisation: an RLS-filtered channel invalidates the same query keys that a normal refetch uses, so a disconnected socket does not lie to the user (ADR-020). The 30-day chart is a hand-rolled SVG derived from the RPC's daily series; no chart library ships in the initial bundle.
+
 ## 5. API surface strategy
 
 We deliberately avoid a custom Node API server for MVP.
@@ -134,9 +156,13 @@ We deliberately avoid a custom Node API server for MVP.
 | Own-data reads (bookings, notifications) | PostgREST on tables | RLS covers it; fewer moving parts |
 | Price-book and package writes | `SECURITY DEFINER` RPC (`bulk_upsert_lab_tests`, `save_test_package`, `delete_lab_test`) | Manager check, two-pass validation, whole-batch rollback, trigger audit (ADR-016) |
 | Multi-step / invariant-critical writes | Postgres RPC (`SECURITY DEFINER`) | Atomic, testable with pgTAP, no network round-trip races |
+| Admin operations | `SECURITY DEFINER` RPCs behind `private.require_admin()`; direct catalogue/app-settings writes gated by an AAL2 RLS policy | The AAL2 check lives in Postgres, not in a route guard; read-only admin views stay available at `aal1` (ADR-019) |
 | Admin bulk operations | RPC + Edge Function for long jobs | RPC for transactional core, function for orchestration/exports |
 | Email delivery | `notification-outbox-drain` Edge Function claiming `notification_outbox` via service-role RPCs | Retries, secrets, provider isolation; `verify_jwt` plus an explicit role check |
 | Account deletion | `delete_my_account()` RPC | Anonymises, bans and revokes sessions inside Postgres; no service-role secret in the request path (ADR-014) |
+| Engagement writes | `submit_review`, `moderate_review`, `submit_complaint`, `assign_complaint`, `set_complaint_status`, staff RPCs | One atomic transaction per trust-affecting action, with audit rows and notifications |
+| Dashboards / public reviews | `get_patient_dashboard`, `get_lab_dashboard`, `get_admin_dashboard`, `get_lab_reviews` (`security invoker`) | Live SQL aggregates and visible-only public data; no mock metrics (ADR-020) |
+| Notification updates | Realtime channel + TanStack Query invalidation | RLS-scoped push is faster, but the cached query is the source of truth |
 
 **Why not Axios?** `supabase-js` already provides typed transport, auth header management, and Realtime. Adding Axios would mean re-implementing token refresh and error shapes for no benefit. Documented deviation from the suggested stack (ADR-007). Axios may return only if we add a third-party REST integration.
 
@@ -147,7 +173,7 @@ We deliberately avoid a custom Node API server for MVP.
 - **Router:** React Router 7 in *library mode* (`createBrowserRouter`), lazy route modules, route-level error boundaries.
 - **Server state:** TanStack Query only. No `useEffect` fetching. Query keys centralised in `features/*/api/keys.ts`.
 - **Session state:** one `AuthProvider` exposing `{user, profile, roles, labMemberships, status}`; roles are a **UI hint**, re-verified server-side.
-- **Forms:** React Hook Form + Zod resolver; the same Zod schema validates the RPC payload.
+- **Forms:** controlled React forms with Zod parsing before RPC calls; the same schema family describes the payload the database revalidates.
 - **Styling:** Tailwind 4 with `@theme` tokens; no ad-hoc hex values in components.
 - **Accessibility:** Radix-based primitives behind our own `components/ui` wrappers (focus management, ARIA done once).
 - **Motion:** Framer Motion limited to route transitions and feedback; respects `prefers-reduced-motion`.
@@ -165,15 +191,21 @@ We deliberately avoid a custom Node API server for MVP.
 /search?q=                 unified test + laboratory search
 /signin /signup /verify-email /forgot-password /reset-password /auth/callback
 /book/:labId               booking wizard (auth required; items → details → review)
+/dashboard                 patient dashboard (auth required, live aggregates)
+/notifications             notification centre (Realtime + cached query)
+/complaints                patient complaint submit and tracking
 /bookings                  patient booking requests (auth required)
-/bookings/:bookingId       booking detail, price snapshot, status timeline, cancel
+/bookings/:bookingId       booking detail, price snapshot, status timeline, cancel, review after completion
 /lab                       laboratory dashboard (guarded: signed in; membership per lab)
 /lab/new                   create a draft
 /lab/:labId/*              console (guarded: active lab membership)
-  overview, profile, operations, verification, tests (prices), packages; staff follows
+  overview, analytics, profile, operations, verification, tests (prices), packages
 /lab/:labId/bookings       lab inbox: confirm, reject, complete, cancel
-/admin/*                   admin console (guarded: admin role; aal2 assertion deferred to M7)
-  verifications, verifications/:id, labs, catalog; users, bookings, complaints, audit follow
+/lab/:labId/reviews        lab review inbox
+/lab/:labId/complaints     complaints about this lab
+/lab/:labId/staff          owner-only roster management
+/admin/*                   admin console (nav guard: admin role; writes require aal2 in Postgres)
+  dashboard, verifications, verifications/:id, labs, catalog, complaints, reviews, security (TOTP)
 ```
 
 Guard components are UX only; every route's data is protected by RLS/RPC independently.
@@ -230,7 +262,7 @@ labscout/
 │  ├─ app/
 │  │  ├─ router.tsx
 │  │  ├─ providers.tsx
-│  │  ├─ guards/            RequireAuth, RequireRole (RequireMfa lands with MFA)
+│  │  ├─ guards/            RequireAuth, RequireRole (MFA enforced in Postgres, not here)
 │  │  ├─ layouts/           PublicLayout, LabConsoleLayout, AppLoading
 │  │  └─ error/             RouteError, NotFound, Forbidden
 │  ├─ features/
@@ -242,9 +274,7 @@ labscout/
 │  │  ├─ catalog/           canonical search, price grid, packages, admin catalogue CRUD
 │  │  ├─ search/            unified search (pages live under discovery/)
 │  │  ├─ bookings/          schemas, api, hooks, status badge, patient + lab pages
-│  │  ├─ reviews/           planned
-│  │  ├─ notifications/     planned (tables + outbox already shipped in M6)
-│  │  └─ complaints/        planned
+│  │  └─ engagement/        dashboards, reviews, complaints, notifications, staff, MFA (api, hooks, pages)
 │  ├─ components/
 │  │  ├─ ui/                button, input, textarea, select, dialog, badge, toast…
 │  │  └─ feedback/          EmptyState, ErrorState, Skeleton live under ui/ for now
@@ -254,10 +284,10 @@ labscout/
 │  ├─ test/                 Vitest setup
 │  └─ main.tsx
 ├─ supabase/
-│  ├─ migrations/           _init, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage, _catalog, _search, _bookings
+│  ├─ migrations/           _init, _identity, _account_lifecycle, _avatars_storage, _laboratories, _lab_documents_storage, _catalog, _search, _bookings, _engagement
 │  ├─ functions/            notification-outbox-drain (service role + Resend)
-│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding, catalog_pricing, discovery_search, bookings
-│  ├─ seed.sql              local only (demo owner + admin + patient + canonical catalogue)
+│  ├─ tests/                pgTAP: identity_rls, account_lifecycle, laboratory_onboarding, catalog_pricing, discovery_search, bookings, engagement
+│  ├─ seed.sql              local only (demo owner, patient, isolated E2E admins, canonical catalogue)
 │  └─ config.toml
 ├─ e2e/                     Playwright specs + fixtures
 ├─ docs/                    this documentation set
@@ -291,3 +321,5 @@ Full ADRs in `ADR.md`. Summary:
 | 016 | Price-book and package writes are RPC-only; price audit is trigger-backed |
 | 017 | Public search lives in invoker-rights RPCs, one call per page section |
 | 018 | Booking slots come from lab hours in Asia/Kolkata; SLA/cutoff live in public app settings |
+| 019 | Admin MFA is enforced by an AAL2 assertion in Postgres; enrolment UI is only the onboarding path |
+| 020 | Engagement dashboards are live invoker-rights aggregates; Realtime is an optimisation and charts are hand-rolled SVG |

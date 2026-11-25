@@ -9,6 +9,7 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { SignInPage } from '@/features/auth/pages/SignInPage';
 import { SignUpPage } from '@/features/auth/pages/SignUpPage';
 import { VerifyEmailPage } from '@/features/auth/pages/VerifyEmailPage';
+import { AdminShell } from '@/features/engagement/components/AdminShell';
 import { HomePage } from '@/features/home/HomePage';
 import { PrivacyPage } from '@/features/legal/PrivacyPage';
 
@@ -148,6 +149,28 @@ const routes: RouteObject[] = [
             },
           },
           {
+            path: 'dashboard',
+            lazy: async () => {
+              const { DashboardPage } = await import('@/features/engagement/pages/DashboardPage');
+              return { Component: DashboardPage };
+            },
+          },
+          {
+            path: 'notifications',
+            lazy: async () => {
+              const { NotificationsPage } =
+                await import('@/features/engagement/pages/NotificationsPage');
+              return { Component: NotificationsPage };
+            },
+          },
+          {
+            path: 'complaints',
+            lazy: async () => {
+              const { ComplaintsPage } = await import('@/features/engagement/pages/ComplaintsPage');
+              return { Component: ComplaintsPage };
+            },
+          },
+          {
             path: 'account',
             lazy: async () => {
               const { AccountPage } = await import('@/features/auth/pages/AccountPage');
@@ -180,6 +203,14 @@ const routes: RouteObject[] = [
                 lazy: async () => {
                   const { LabOverviewPage } = await import('@/features/labs/pages/LabOverviewPage');
                   return { Component: LabOverviewPage };
+                },
+              },
+              {
+                path: 'analytics',
+                lazy: async () => {
+                  const { LabAnalyticsPage } =
+                    await import('@/features/engagement/pages/LabAnalyticsPage');
+                  return { Component: LabAnalyticsPage };
                 },
               },
               {
@@ -228,6 +259,29 @@ const routes: RouteObject[] = [
                   return { Component: LabVerificationPage };
                 },
               },
+              {
+                path: 'reviews',
+                lazy: async () => {
+                  const { LabReviewsPage } =
+                    await import('@/features/engagement/pages/LabReviewsPage');
+                  return { Component: LabReviewsPage };
+                },
+              },
+              {
+                path: 'complaints',
+                lazy: async () => {
+                  const { LabComplaintsPage } =
+                    await import('@/features/engagement/pages/LabComplaintsPage');
+                  return { Component: LabComplaintsPage };
+                },
+              },
+              {
+                path: 'staff',
+                lazy: async () => {
+                  const { LabStaffPage } = await import('@/features/engagement/pages/LabStaffPage');
+                  return { Component: LabStaffPage };
+                },
+              },
             ],
           },
 
@@ -237,36 +291,72 @@ const routes: RouteObject[] = [
             element: <RequireRole roles={['admin']} />,
             children: [
               {
-                path: 'admin/verifications',
-                lazy: async () => {
-                  const { AdminVerificationsPage } =
-                    await import('@/features/labs/pages/admin/AdminVerificationsPage');
-                  return { Component: AdminVerificationsPage };
-                },
-              },
-              {
-                path: 'admin/verifications/:verificationId',
-                lazy: async () => {
-                  const { AdminVerificationDetailPage } =
-                    await import('@/features/labs/pages/admin/AdminVerificationDetailPage');
-                  return { Component: AdminVerificationDetailPage };
-                },
-              },
-              {
-                path: 'admin/labs',
-                lazy: async () => {
-                  const { AdminLaboratoriesPage } =
-                    await import('@/features/labs/pages/admin/AdminLaboratoriesPage');
-                  return { Component: AdminLaboratoriesPage };
-                },
-              },
-              {
-                path: 'admin/catalog',
-                lazy: async () => {
-                  const { AdminCatalogPage } =
-                    await import('@/features/catalog/pages/admin/AdminCatalogPage');
-                  return { Component: AdminCatalogPage };
-                },
+                element: <AdminShell />,
+                children: [
+                  {
+                    path: 'admin',
+                    lazy: async () => {
+                      const { AdminDashboardPage } =
+                        await import('@/features/engagement/pages/AdminDashboardPage');
+                      return { Component: AdminDashboardPage };
+                    },
+                  },
+                  {
+                    path: 'admin/verifications',
+                    lazy: async () => {
+                      const { AdminVerificationsPage } =
+                        await import('@/features/labs/pages/admin/AdminVerificationsPage');
+                      return { Component: AdminVerificationsPage };
+                    },
+                  },
+                  {
+                    path: 'admin/verifications/:verificationId',
+                    lazy: async () => {
+                      const { AdminVerificationDetailPage } =
+                        await import('@/features/labs/pages/admin/AdminVerificationDetailPage');
+                      return { Component: AdminVerificationDetailPage };
+                    },
+                  },
+                  {
+                    path: 'admin/labs',
+                    lazy: async () => {
+                      const { AdminLaboratoriesPage } =
+                        await import('@/features/labs/pages/admin/AdminLaboratoriesPage');
+                      return { Component: AdminLaboratoriesPage };
+                    },
+                  },
+                  {
+                    path: 'admin/catalog',
+                    lazy: async () => {
+                      const { AdminCatalogPage } =
+                        await import('@/features/catalog/pages/admin/AdminCatalogPage');
+                      return { Component: AdminCatalogPage };
+                    },
+                  },
+                  {
+                    path: 'admin/complaints',
+                    lazy: async () => {
+                      const { AdminComplaintsPage } =
+                        await import('@/features/engagement/pages/AdminComplaintsPage');
+                      return { Component: AdminComplaintsPage };
+                    },
+                  },
+                  {
+                    path: 'admin/reviews',
+                    lazy: async () => {
+                      const { AdminReviewsPage } =
+                        await import('@/features/engagement/pages/AdminReviewsPage');
+                      return { Component: AdminReviewsPage };
+                    },
+                  },
+                  {
+                    path: 'admin/security',
+                    lazy: async () => {
+                      const { MfaPage } = await import('@/features/engagement/pages/MfaPage');
+                      return { Component: MfaPage };
+                    },
+                  },
+                ],
               },
             ],
           },

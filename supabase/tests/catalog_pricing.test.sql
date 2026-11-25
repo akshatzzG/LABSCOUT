@@ -276,7 +276,7 @@ select ok(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated","aal":"aal1"}';
+  '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.bulk_upsert_lab_tests(
@@ -291,7 +291,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.bulk_upsert_lab_tests(
@@ -494,7 +494,7 @@ select is(
 
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 -- -----------------------------------------------------------------------------
 -- Packages
@@ -539,7 +539,7 @@ select is(
 
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.save_test_package(
@@ -665,7 +665,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal1"}';
+  '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.delete_lab_test(
@@ -802,7 +802,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ insert into public.test_categories (name) values ('Immunology') $$,
@@ -813,7 +813,7 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ insert into public.test_categories (name, sort_order) values ('Immunology', 30) $$,
@@ -841,7 +841,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select is(
   (
@@ -863,7 +863,7 @@ select is(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal1"}';
+  '{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated","aal":"aal2"}';
 
 select throws_ok(
   $$ select public.merge_diagnostic_tests(
@@ -891,7 +891,7 @@ values
 
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select lives_ok(
   $$ select public.merge_diagnostic_tests(
@@ -939,7 +939,7 @@ select is(
 -- -----------------------------------------------------------------------------
 set local role authenticated;
 set local "request.jwt.claims" =
-  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal1"}';
+  '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated","aal":"aal2"}';
 
 select ok(
   exists (
