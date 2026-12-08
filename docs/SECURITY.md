@@ -156,10 +156,12 @@ Specific rules:
 ## 7. Transport, headers, XSS hardening
 
 - HTTPS only; HSTS `max-age=31536000; includeSubDomains; preload`.
-- CSP: `default-src 'self'; img-src 'self' data: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`. `unsafe-inline` for styles is required by the CSS-in-JS-free Tailwind pipeline only if runtime styles are injected — verified during hardening; target is to remove it.
-- `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` minimal.
+- Deployable header manifests ship in `public/_headers` (Netlify/Cloudflare Pages) and `vercel.json` (Vercel). Both apply the same policy; enable only the manifest matching the host and verify the live response after deploy.
+- CSP: `default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.supabase.co; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests`. There is no `unsafe-inline` for scripts or styles: the production build emits hashed external assets and components use Tailwind classes, not runtime styles. `data:` is limited to the MFA QR image and avatar previews.
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, and a `Permissions-Policy` that denies camera/microphone/payment and permits geolocation only from our own origin for discovery.
 - No third-party scripts in the authenticated app (analytics limited to first-party or server-side).
 - All external links `rel="noopener noreferrer"`.
+- A pinned gitleaks binary scans full committed history in CI; anon-key/JWT examples in docs and the local-only seed are currently below the default detection thresholds. A real secret must be rotated and removed from history, not merely allowlisted.
 
 ## 8. Rate limiting
 

@@ -7,8 +7,6 @@ dist-ssr/
 *.local
 
 # Environment — never commit real secrets
-.env
-.env.local
 .env.*.local
 !.env.example
 
@@ -21,7 +19,6 @@ blob-report/
 reports/
 
 # Editor / OS
-.vscode/*
 !.vscode/extensions.json
 .idea/
 .DS_Store
@@ -36,3 +33,4 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 *.log
+config.bat

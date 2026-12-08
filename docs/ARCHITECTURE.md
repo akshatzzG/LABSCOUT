@@ -214,16 +214,23 @@ Guard components are UX only; every route's data is protected by RLS/RPC indepen
 
 All RPCs raise errors with a stable `SQLSTATE`-adjacent code in `MESSAGE` and a machine-readable `DETAIL`:
 
+The canonical mapping is `src/lib/errors.ts`; this table is the design summary.
+
 | Code | Meaning | UI behaviour |
 |---|---|---|
 | `AUTH_REQUIRED` | No session | Redirect to login, preserve intent |
 | `EMAIL_UNVERIFIED` | Session but unverified | Banner + resend |
+| `INVALID_CREDENTIALS` | Bad email/password | Generic sign-in error, no account enumeration |
+| `LINK_EXPIRED` | Invalid, used or expired email link | Offer a fresh link |
 | `FORBIDDEN` | Actor lacks permission | 403 page, no data leak |
 | `NOT_FOUND` | Missing or invisible row | Generic 404 (never distinguish) |
 | `INVALID_INPUT` | Validation failed | Field-level errors from `DETAIL` JSON |
+| `VALIDATION_FAILED` | Multi-field validation failed | Highlight every reported item |
 | `CONFLICT` | Illegal transition / duplicate | Inline explanation + refresh |
 | `RATE_LIMITED` | Throttled | Retry-after message |
-| `INTERNAL` | Unexpected | Generic message + Sentry correlation id |
+| `MFA_REQUIRED` | Admin write without `aal2` | Link to `/admin/security` |
+| `REAUTH_REQUIRED` | Erasure without a fresh password session | Ask for the password again |
+| `INTERNAL` | Unexpected | Generic message; raw detail stays in logs |
 
 No raw Postgres messages reach the UI (information disclosure). The client maps codes; unknown codes become `INTERNAL`.
 

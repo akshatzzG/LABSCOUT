@@ -29,6 +29,9 @@ Milestones **M0 (foundation)**, the identity half of **M1 (schema + RLS)**, **M2
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System context, layers, data flows, API strategy, folder structure, ADR index |
 | [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | ER diagram, DDL, enums, indexes, RLS matrix, booking state machine, RPC contracts, retention |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Authn/authz design, STRIDE threat model, upload security, rate limits, DPDP posture, security test plan |
+| [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md) | Browser/Supabase API surface, RPC groups, error codes, auth and internal function contract |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Production env, migrations, Edge Function secrets, security headers, smoke test and rollback runbook |
+| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Local setup, change workflow, mandatory gates and PR checklist |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records with rejected alternatives |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones M0–M9 with gates, effort, risks, definition of done |
 
@@ -94,13 +97,15 @@ npm run e2e              # Playwright (requires `npx playwright install chromium
 E2E_SUPABASE=1 npm run e2e   # adds auth, catalog, discovery, booking and engagement flows; needs a reset local stack
 ```
 
-CI runs the same gates plus a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners.
+CI runs the same gates, a pinned gitleaks scan over full git history, and a Supabase job that starts the stack and runs `supabase test db` on Ubuntu runners. Deployment configuration and the pre-launch checklist are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ## Verification status
 
 | Check | Result |
 |---|---|
-| Prettier | Pass on tracked source/config files (unrelated untracked workspace files are excluded) |
+| Prettier | Pass on tracked source/config files; hand-authored docs/SQL and generated output are intentionally ignored |
+| gitleaks (full committed history) | Pass locally with the pinned v8.30.1 binary; CI job added |
+| Security header manifests | Written for Netlify/Cloudflare Pages and Vercel; not yet verified on a deployed origin |
 | ESLint (type-aware, `--max-warnings=0`) | Pass |
 | TypeScript (app + config projects) | Pass |
 | Vitest | 186/186 passing across 27 files |

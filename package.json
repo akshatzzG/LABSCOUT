@@ -3,13 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "LabScout — diagnostic laboratory discovery and booking marketplace",
+  "description": "LabScout \u2014 diagnostic laboratory discovery and booking marketplace",
   "engines": {
     "node": ">=20.19"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "dev": "node init && vite",
+    "build": "node init && tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",

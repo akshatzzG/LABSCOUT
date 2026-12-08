@@ -221,6 +221,8 @@ Effort figures are indicative engineer-days for a single experienced developer a
 
 **Done (8c, accessibility and performance automation):** `e2e/a11y.spec.ts` runs axe (WCAG 2.1 A/AA + best-practice) on home, sign-in, privacy, the seeded laboratory directory/profile, price comparison and booking form, plus skip-link, route-change focus, keyboard and reduced-motion checks. `lighthouserc.json` gates mobile performance and accessibility at ≥90 on home, search and lab profile. The catalogue picker is now a real combobox/listbox, star ratings use roving-tabindex radios, and the audit's heading/table/live-region/action-name/contrast/focus-token gaps are fixed (ADR-023); five new Vitest cases cover the keyboard widgets. The suites are written but not executed locally (no browsers/Docker), and a human screen-reader spot check remains for 8d.
 
+**Done (production-readiness hygiene):** CI pins gitleaks v8.30.1 and scans full committed history; strict header manifests ship for Netlify/Cloudflare Pages and Vercel without `unsafe-inline`; `DEPLOYMENT`, `API_DOCUMENTATION` and `CONTRIBUTING` now exist, and README/SECURITY/ARCHITECTURE were synced with the implemented error codes and scan/header state. These artefacts are written and statically checked, not yet verified on a deployed origin.
+
 **Remaining:** full pgTAP/E2E/Lighthouse/security run (8d), including dependency triage and a manual screen-reader pass over inline confirmation panels and multi-step booking transitions, which the automated suite cannot certify.
 
 **Gate:** Security checklist signed off; zero high/critical findings; axe violations = 0 on primary flows; all DoD items from PRD §7 met.
